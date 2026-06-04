@@ -24,6 +24,11 @@ from utils.config import load_config
 
 FONT_SIZE = 16
 MAX_H_VALUES_PER_BETA = 3
+RC_STYLES = {
+    "cnn": {"label": "q-NN", "color": "#1F77B4", "marker": "o"},
+    "lcs": {"label": "LCS", "color": "#2CA02C", "marker": "s"},
+}
+REGIME_ORDER = ("fast", "intermediate", "slow")
 
 plt.rcParams.update(
     {
@@ -136,6 +141,53 @@ def _h_band_labels(beta: np.ndarray, h: np.ndarray) -> dict[tuple[float, float],
             labels[(float(beta_val), float(h_val))] = band
 
     return labels
+
+
+def _load_regime_labels(csv_path: Path) -> dict[tuple[float, float], str]:
+    """Classify h values at each beta as fast/intermediate/slow.
+
+    Higher field has faster nucleation, so the highest h for a beta is "fast",
+    the middle value is "intermediate", and the lowest value is "slow".
+    """
+
+    if not csv_path.exists():
+        raise FileNotFoundError(f"Regime table not found: {csv_path}")
+
+    table = np.genfromtxt(str(csv_path), delimiter=",", names=True)
+    table = np.atleast_1d(table)
+    labels: dict[tuple[float, float], str] = {}
+
+    for beta_val in np.unique(table["beta"]):
+        mask = np.isclose(table["beta"], beta_val, atol=5e-4)
+        h_values = np.sort(np.unique(table["h"][mask]))
+        if h_values.size == 0:
+            continue
+        if h_values.size == 1:
+            mapping = {float(h_values[0]): "intermediate"}
+        elif h_values.size == 2:
+            mapping = {float(h_values[0]): "slow", float(h_values[-1]): "fast"}
+        else:
+            mapping = {
+                float(h_values[0]): "slow",
+                float(h_values[h_values.size // 2]): "intermediate",
+                float(h_values[-1]): "fast",
+            }
+
+        for h_val, regime in mapping.items():
+            labels[(float(beta_val), float(h_val))] = regime
+
+    return labels
+
+
+def _regime_for_pair(
+    regime_labels: dict[tuple[float, float], str],
+    beta_val: float,
+    h_val: float,
+) -> str | None:
+    for (beta_ref, h_ref), regime in regime_labels.items():
+        if np.isclose(beta_val, beta_ref, atol=5e-4) and np.isclose(h_val, h_ref, atol=5e-4):
+            return regime
+    return None
 
 
 def _brute_rate_for_pair(brute: dict[str, np.ndarray], beta_val: float, h_val: float) -> float:
@@ -252,25 +304,48 @@ def _load_msm_per_run_files(msm_dir: Path) -> dict[str, np.ndarray]:
 
     for fp in files:
         d = np.load(str(fp))
-        if "nucleation_rate" not in d:
+        if "nucleation_rate" in d:
+            rc_val = str(_as_scalar(d["rc"], dtype=str)) if "rc" in d else "cnn"
+            if rc_val == "cluster_raw":
+                rc_val = "lcs"
+
+            beta.append(float(_as_scalar(d["beta"])))
+            h.append(float(_as_scalar(d["h"])))
+            rc.append(rc_val)
+            m.append(int(_as_scalar(d["selected_m"] if "selected_m" in d else d["m"], dtype=int)))
+            J_central.append(float(_as_scalar(d["nucleation_rate"])))
+            J_mean.append(float(_as_scalar(d["nucleation_rate"])))
+            J_std.append(np.nan)
+            J_ci_low.append(float(_as_scalar(d["nucleation_rate_ci_low"])) if "nucleation_rate_ci_low" in d else np.nan)
+            J_ci_high.append(float(_as_scalar(d["nucleation_rate_ci_high"])) if "nucleation_rate_ci_high" in d else np.nan)
             continue
 
-        rc_val = str(_as_scalar(d["rc"], dtype=str)) if "rc" in d else "cnn"
+        if "J_central" not in d:
+            continue
+
+        selected = np.asarray(d["lag_is_selected"], dtype=bool) if "lag_is_selected" in d else None
+        if selected is not None and np.any(selected):
+            idx = int(np.where(selected)[0][0])
+        else:
+            idx = 0
+
+        rc_arr = d["rc"] if "rc" in d else np.asarray(["cnn"])
+        rc_val = str(np.asarray(rc_arr, dtype=str).ravel()[min(idx, np.asarray(rc_arr).size - 1)])
         if rc_val == "cluster_raw":
             rc_val = "lcs"
 
-        beta.append(float(_as_scalar(d["beta"])))
-        h.append(float(_as_scalar(d["h"])))
+        beta.append(float(np.asarray(d["beta"], dtype=float).ravel()[min(idx, np.asarray(d["beta"]).size - 1)]))
+        h.append(float(np.asarray(d["h"], dtype=float).ravel()[min(idx, np.asarray(d["h"]).size - 1)]))
         rc.append(rc_val)
-        m.append(int(_as_scalar(d["selected_m"] if "selected_m" in d else d["m"], dtype=int)))
-        J_central.append(float(_as_scalar(d["nucleation_rate"])))
-        J_mean.append(float(_as_scalar(d["nucleation_rate"])))
-        J_std.append(np.nan)
-        J_ci_low.append(float(_as_scalar(d["nucleation_rate_ci_low"])) if "nucleation_rate_ci_low" in d else np.nan)
-        J_ci_high.append(float(_as_scalar(d["nucleation_rate_ci_high"])) if "nucleation_rate_ci_high" in d else np.nan)
+        m.append(int(np.asarray(d["m"], dtype=int).ravel()[idx]))
+        J_central.append(float(np.asarray(d["J_central"], dtype=float).ravel()[idx]))
+        J_mean.append(float(np.asarray(d["J_mean"], dtype=float).ravel()[idx]) if "J_mean" in d else J_central[-1])
+        J_std.append(float(np.asarray(d["J_std"], dtype=float).ravel()[idx]) if "J_std" in d else np.nan)
+        J_ci_low.append(float(np.asarray(d["J_ci_low"], dtype=float).ravel()[idx]) if "J_ci_low" in d else np.nan)
+        J_ci_high.append(float(np.asarray(d["J_ci_high"], dtype=float).ravel()[idx]) if "J_ci_high" in d else np.nan)
 
     if not beta:
-        raise ValueError(f"Found MSM files in {msm_dir}, but none contained compact deeptime nucleation_rate data.")
+        raise ValueError(f"Found MSM files in {msm_dir}, but none contained recognised MSM rate data.")
 
     return {
         "beta": np.asarray(beta, dtype=float),

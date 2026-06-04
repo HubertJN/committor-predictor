@@ -617,7 +617,8 @@ def subsampling_rate_analysis(C_best: np.ndarray,
                              B_states: np.ndarray,
                              sample_counts: list[int],
                              n_boot: int = 100,
-                             rng_seed: int | None = None) -> dict:
+                             rng_seed: int | None = None,
+                             verbose: bool = True) -> dict:
     """Perform rate calculation on subsampled count matrices with bootstrapped errors.
 
     For each n_samples value:
@@ -629,10 +630,12 @@ def subsampling_rate_analysis(C_best: np.ndarray,
 
     Returns dict with:
       - sample_counts: List of subsample counts used
-      - rates: List of rates for each subsample count
+      - rates: List of median rates for each subsample count
       - rate_errors: List of error (std) for each subsample count
       - rate_ci_low: List of 95% CI lower bounds
       - rate_ci_high: List of 95% CI upper bounds
+      - rate_mean: List of mean rates for each subsample count
+      - n_valid: List of valid bootstrap rates for each subsample count
       - total_samples: Total count in C_best
       - n_states: Number of states
 
@@ -657,6 +660,8 @@ def subsampling_rate_analysis(C_best: np.ndarray,
     rate_errors = []
     rate_ci_low = []
     rate_ci_high = []
+    rate_mean = []
+    n_valid = []
 
     for n_samples in sample_counts:
         # Bootstrap: perform n_boot random selections of n_samples per row
@@ -708,16 +713,20 @@ def subsampling_rate_analysis(C_best: np.ndarray,
         J_valid = np.array([j for j in J_samples if np.isfinite(j)])
         
         if len(J_valid) == 0:
-            print(f"  Warning: No valid rates for n_samples={n_samples}, skipping")
+            if verbose:
+                print(f"  Warning: No valid rates for n_samples={n_samples}, skipping")
             continue
         
         if len(J_valid) < 3:
-            print(f"  Warning: Only {len(J_valid)} valid rates for n_samples={n_samples}, CI may be unreliable")
+            if verbose:
+                print(f"  Warning: Only {len(J_valid)} valid rates for n_samples={n_samples}, CI may be unreliable")
         
         # Compute statistics
         # min and max j_valid
-        print(f"  n_samples={n_samples}: valid rates count={len(J_valid)}, min={J_valid.min():.3e}, max={J_valid.max():.3e}")
+        if verbose:
+            print(f"  n_samples={n_samples}: valid rates count={len(J_valid)}, min={J_valid.min():.3e}, max={J_valid.max():.3e}")
         J_mean = np.mean(J_valid)
+        J_median = np.median(J_valid)
         J_std = np.std(J_valid, ddof=1) if len(J_valid) > 1 else 0.0
         
         # Percentile CI
@@ -725,13 +734,15 @@ def subsampling_rate_analysis(C_best: np.ndarray,
         J_ci_high = np.percentile(J_valid, 97.5)
         
         # Sanity check: CI should bracket the mean
-        if J_ci_low > J_mean or J_ci_high < J_mean:
-            print(f"  Warning: CI does not bracket mean for n_samples={n_samples}: CI=[{J_ci_low:.3e}, {J_ci_high:.3e}], mean={J_mean:.3e}")
+        if verbose and (J_ci_low > J_median or J_ci_high < J_median):
+            print(f"  Warning: CI does not bracket median for n_samples={n_samples}: CI=[{J_ci_low:.3e}, {J_ci_high:.3e}], median={J_median:.3e}")
 
-        rates.append(J_mean)
+        rates.append(float(J_median))
         rate_errors.append(J_std)
         rate_ci_low.append(float(J_ci_low))
         rate_ci_high.append(float(J_ci_high))
+        rate_mean.append(float(J_mean))
+        n_valid.append(int(len(J_valid)))
 
     return {
         "sample_counts": list(sample_counts),
@@ -739,6 +750,8 @@ def subsampling_rate_analysis(C_best: np.ndarray,
         "rate_errors": rate_errors,
         "rate_ci_low": rate_ci_low,
         "rate_ci_high": rate_ci_high,
+        "rate_mean": rate_mean,
+        "n_valid": n_valid,
         "total_samples": total_samples,
         "n_states": n_states,
     }
@@ -767,6 +780,8 @@ def save_subsampling_analysis_npz(beta: float,
         rate_errors=np.array(analysis_results["rate_errors"], dtype=np.float64),
         rate_ci_low=np.array(analysis_results["rate_ci_low"], dtype=np.float64),
         rate_ci_high=np.array(analysis_results["rate_ci_high"], dtype=np.float64),
+        rate_mean=np.array(analysis_results.get("rate_mean", analysis_results["rates"]), dtype=np.float64),
+        n_valid=np.array(analysis_results.get("n_valid", []), dtype=np.int32),
         total_samples=np.int32(analysis_results["total_samples"]),
         n_states=np.int32(analysis_results["n_states"]),
     )
@@ -863,7 +878,7 @@ def main() -> None:
     B_states = np.array([S_local - 1])
 
     # Sample counts to try (hardcoded list)
-    sample_counts = [8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536, 2048, 3072, 4096, 6144, 8192, 12288, 16384]
+    sample_counts = [32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536, 2048, 3072, 4096, 6144, 8192, 12288, 16384]
 
 
     # Run subsampling analysis
