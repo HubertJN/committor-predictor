@@ -18,15 +18,15 @@ import matplotlib.colors as mcolors
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.lines import Line2D
-
+from uncertainties import ufloat
 from utils.config import load_config
 
 
-FONT_SIZE = 16
+FONT_SIZE = 24
 MAX_H_VALUES_PER_BETA = 3
 RC_STYLES = {
-    "cnn": {"label": "q-NN", "color": "#1F77B4", "marker": "o"},
-    "lcs": {"label": "LCS", "color": "#2CA02C", "marker": "s"},
+    "cnn": {"label": r"$p_B$-NN", "color": "#1F77B4", "marker": "o"},
+    "lcs": {"label": "LGCS", "color": "#2CA02C", "marker": "s"},
 }
 REGIME_ORDER = ("fast", "intermediate", "slow")
 
@@ -39,11 +39,10 @@ plt.rcParams.update(
         "ytick.labelsize": FONT_SIZE * 0.9,
         "legend.fontsize": FONT_SIZE * 0.9,
         "figure.titlesize": FONT_SIZE * 1.1,
+        "text.usetex": True,
+        "font.family": "serif",
     }
 )
-
-mpl.rcParams["svg.fonttype"] = "none"
-
 
 def adjust_lightness(color, factor):
     r, g, b = mcolors.to_rgb(color)
@@ -179,6 +178,15 @@ def _load_regime_labels(csv_path: Path) -> dict[tuple[float, float], str]:
     return labels
 
 
+def _load_beta_h_pairs(csv_path: Path) -> set[tuple[float, float]]:
+    table = np.genfromtxt(str(csv_path), delimiter=",", names=True)
+    table = np.atleast_1d(table)
+    return {
+        (float(beta_val), float(h_val))
+        for beta_val, h_val in zip(table["beta"], table["h"])
+    }
+
+
 def _regime_for_pair(
     regime_labels: dict[tuple[float, float], str],
     beta_val: float,
@@ -194,7 +202,8 @@ def _brute_rate_for_pair(brute: dict[str, np.ndarray], beta_val: float, h_val: f
     mask = np.isclose(brute["beta"], beta_val, atol=5e-4) & np.isclose(brute["h"], h_val, atol=5e-4)
     if not np.any(mask):
         return np.nan
-    return float(brute["rate_per_site"][np.where(mask)[0][0]])
+    idx = int(np.where(mask)[0][0])
+    return {key: float(values[idx]) for key, values in brute.items()}
 
 
 def _print_average_percentage_differences(beta, h, rc, J, brute) -> None:
@@ -212,7 +221,7 @@ def _print_average_percentage_differences(beta, h, rc, J, brute) -> None:
         if band is None:
             continue
 
-        brute_rate = _brute_rate_for_pair(brute, float(beta_val), float(h_val))
+        brute_rate = _brute_rate_for_pair(brute, float(beta_val), float(h_val))["rate_per_site"]
         if not np.isfinite(brute_rate) or brute_rate == 0 or not np.isfinite(rate):
             continue
 
@@ -223,7 +232,7 @@ def _print_average_percentage_differences(beta, h, rc, J, brute) -> None:
     for band in ("high", "medium", "low"):
         for rc_val in ("cnn", "lcs"):
             diffs = values[(band, rc_val)]
-            label = "q-NN" if rc_val == "cnn" else "LCS"
+            label = r"$p_B$-NN" if rc_val == "cnn" else "LGCS"
             if diffs:
                 print(f"  {band:6s} h | {label:4s}: {np.mean(diffs):.3f}% over {len(diffs)} points")
             else:
@@ -360,6 +369,170 @@ def _load_msm_per_run_files(msm_dir: Path) -> dict[str, np.ndarray]:
     }
 
 
+def _plot_output_path(config, output_name: str) -> Path:
+    out = Path(output_name)
+    if out.parent == Path("."):
+        out = Path(config.paths.plot_dir) / out
+    out.parent.mkdir(parents=True, exist_ok=True)
+    return out
+
+
+def _missing_data_message(missing: list[Path]) -> str:
+    lines = ["Required input files are missing:"]
+    lines.extend(f"  - {path}" for path in missing)
+    lines.append("")
+    lines.append("Generate missing MSM files with commands shaped like:")
+    lines.append("  python markov_analyse.py --beta 0.550 --h 0.070 --rc cnn")
+    lines.append("  python markov_analyse.py --beta 0.550 --h 0.070 --rc lcs")
+    lines.append("Generate missing brute-force files with commands shaped like:")
+    lines.append("  python brute_nucleation.py --beta 0.550 --h 0.070")
+    return "\n".join(lines)
+
+
+def _validate_rate_difference_inputs(data_dir: Path, regime_csv: Path) -> None:
+    missing: list[Path] = []
+    if not regime_csv.exists():
+        missing.append(regime_csv)
+    if not data_dir.exists():
+        missing.append(data_dir)
+    if missing:
+        raise FileNotFoundError(_missing_data_message(missing))
+
+
+def plot_rate_differences(
+    *,
+    config,
+    msm_dir: Path,
+    brute_dir: Path,
+    regime_csv: Path,
+    out: str,
+    figsize: tuple[float, float],
+    beta_min: float | None,
+    beta_max: float | None,
+) -> Path:
+    """Plot log10 MSM/brute-force rate differences split by nucleation regime."""
+
+    _validate_rate_difference_inputs(msm_dir, regime_csv)
+
+    try:
+        msm = _load_msm_per_run_files(msm_dir)
+        brute = _load_brute_force_rates(brute_dir)
+    except (FileNotFoundError, ValueError) as exc:
+        raise SystemExit(f"{exc}\n\n{_missing_data_message([])}") from exc
+
+    mask_beta = _beta_window_mask(msm["beta"], beta_min, beta_max)
+    beta = msm["beta"][mask_beta]
+    h = msm["h"][mask_beta]
+    rc = msm["rc"][mask_beta]
+    rates = msm["J_central"][mask_beta]
+    rate_std = msm["J_std"][mask_beta]
+    rate_ci_low = msm["J_ci_low"][mask_beta]
+    rate_ci_high = msm["J_ci_high"][mask_beta]
+
+    brute_mask_beta = _beta_window_mask(brute["beta"], beta_min, beta_max)
+    for key in list(brute.keys()):
+        brute[key] = np.asarray(brute[key])[brute_mask_beta]
+
+    allowed_pairs = _top_h_pair_set(
+        np.concatenate([beta, brute["beta"]]),
+        np.concatenate([h, brute["h"]]),
+        max_h_values_per_beta=MAX_H_VALUES_PER_BETA,
+    )
+    keep = _pair_mask(beta, h, allowed_pairs)
+    beta = beta[keep]
+    h = h[keep]
+    rc = rc[keep]
+    rates = rates[keep]
+    rate_std = rate_std[keep]
+    rate_ci_low = rate_ci_low[keep]
+    rate_ci_high = rate_ci_high[keep]
+
+    regime_labels = _load_regime_labels(regime_csv)
+
+    fig, axes = plt.subplots(1, 3, figsize=figsize)#, sharey=True)
+    if len(REGIME_ORDER) == 1:
+        axes = [axes]
+
+    for ax, regime in zip(axes, REGIME_ORDER):
+        for rc_val in ("cnn", "lcs"):
+            xs: list[float] = []
+            ys: list[float] = []
+            yerrs: list[float] = []
+            for beta_val, h_val, msm_rc, rate, std, ci_low, ci_high in zip(beta, h, rc, rates, rate_std, rate_ci_low, rate_ci_high):
+                if str(msm_rc) != rc_val:
+                    continue
+                if _regime_for_pair(regime_labels, float(beta_val), float(h_val)) != regime:
+                    continue
+                brute_point = _brute_rate_for_pair(brute, float(beta_val), float(h_val))
+                if np.isfinite(std):
+                    rate_err = float(std)
+                else:
+                    rate_err = max(abs(float(rate) - float(ci_low)), abs(float(ci_high) - float(rate)))
+                rate = ufloat(float(rate), float(rate_err))
+                brute_rate = ufloat(
+                    brute_point["rate_per_site"],
+                    brute_point["rate_per_site_se"],
+                )
+                diff = (rate-brute_rate)/brute_rate
+                if diff.n < 0.0: diff = -diff
+                xs.append(float(beta_val))
+                ys.append(diff.n)
+                yerrs.append(diff.s)
+
+            if not xs:
+                continue
+            order = np.argsort(xs)
+            style = RC_STYLES[rc_val]
+            print(yerrs)
+            ax.errorbar(
+                np.asarray(xs)[order],
+                np.asarray(ys)[order],
+                yerr=np.asarray(yerrs)[order],
+                linestyle="None",
+                markersize=6.8,
+                marker=style["marker"],
+                color=style["color"],
+                ecolor=style["color"],
+                elinewidth=1.1,
+                capsize=2,
+                capthick=1.0,
+                label=style["label"],
+                zorder=3,
+            )
+
+        #ax.axhline(1.0, color="black", linewidth=1.1, alpha=0.75)
+        ax.set_title(regime.capitalize())
+        ax.set_xlabel(r"$\beta$")
+        ax.grid(True, which="both", linewidth=0.8, color="0.69")
+        ax.margins(x=0.08, y=0.2)
+
+    axes[0].set_ylabel(r"Absolute Relative Difference")
+    handles = []
+    labels = []
+    for ax in axes:
+        ax_handles, ax_labels = ax.get_legend_handles_labels()
+        for handle, label in zip(ax_handles, ax_labels):
+            if label not in labels:
+                handles.append(handle)
+                labels.append(label)
+    if handles:
+        fig.legend(
+            handles,
+            labels,
+            loc="upper center",
+            ncol=2,
+            bbox_to_anchor=(0.5, 0.05),
+            fontsize=FONT_SIZE * 0.9,
+        )
+    fig.tight_layout()
+
+    out_path = _plot_output_path(config, out)
+    fig.savefig(out_path, bbox_inches="tight")
+    plt.close(fig)
+    print(f"Saved rate-difference plot to {out_path}")
+    return out_path
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -375,10 +548,16 @@ def main() -> None:
         help="Output filename",
     )
     parser.add_argument(
+        "--rate-differences-out",
+        type=str,
+        default="rate_differences.svg",
+        help="Output filename for the MSM/brute-force rate-difference plot",
+    )
+    parser.add_argument(
         "--figsize",
         type=float,
         nargs=2,
-        default=(12.0, 4.0),
+        default=(14.0, 8.0),
         metavar=("W", "H"),
         help="Figure size in inches: width height",
     )
@@ -399,6 +578,12 @@ def main() -> None:
         type=str,
         default=None,
         help="Directory containing brute-force files named nucleation_{beta:.3f}_{h:.3f}.npz. Defaults to --msm-dir.",
+    )
+    parser.add_argument(
+        "--regime-csv",
+        type=str,
+        default="h_beta_dn_up.csv",
+        help="CSV used to classify fast/intermediate/slow regimes in the rate-difference plot.",
     )
     parser.add_argument(
         "--rc",
@@ -429,8 +614,6 @@ def main() -> None:
     J_ci_low = J_ci_low[mask_beta]
     J_ci_high = J_ci_high[mask_beta]
 
-    unique_rc = _unique_sorted(rc)
-
     if args.rc == "both":
         rc_to_plot = ["cnn", "lcs"]
     else:
@@ -445,22 +628,22 @@ def main() -> None:
     if brute["beta"].size == 0:
         raise ValueError("No brute-force points remain after applying --beta-min/--beta-max.")
 
-    beta_all = np.concatenate([beta, brute["beta"]]) if beta.size > 0 else np.asarray(brute["beta"], dtype=float)
-    h_all = np.concatenate([h, brute["h"]]) if h.size > 0 else np.asarray(brute["h"], dtype=float)
-    allowed_pairs = _top_h_pair_set(beta_all, h_all, MAX_H_VALUES_PER_BETA)
+    allowed_pairs = _load_beta_h_pairs(Path(args.regime_csv))
 
-    mask_top_h_msm = _pair_mask(beta, h, allowed_pairs)
-    beta = beta[mask_top_h_msm]
-    h = h[mask_top_h_msm]
-    J = J[mask_top_h_msm]
-    rc = rc[mask_top_h_msm]
-    J_std = J_std[mask_top_h_msm]
-    J_ci_low = J_ci_low[mask_top_h_msm]
-    J_ci_high = J_ci_high[mask_top_h_msm]
+    mask_csv_msm = _pair_mask(beta, h, allowed_pairs)
+    beta = beta[mask_csv_msm]
+    h = h[mask_csv_msm]
+    J = J[mask_csv_msm]
+    rc = rc[mask_csv_msm]
+    J_std = J_std[mask_csv_msm]
+    J_ci_low = J_ci_low[mask_csv_msm]
+    J_ci_high = J_ci_high[mask_csv_msm]
 
-    mask_top_h_brute = _pair_mask(brute["beta"], brute["h"], allowed_pairs)
+    mask_csv_brute = _pair_mask(brute["beta"], brute["h"], allowed_pairs)
     for k in list(brute.keys()):
-        brute[k] = np.asarray(brute[k])[mask_top_h_brute]
+        brute[k] = np.asarray(brute[k])[mask_csv_brute]
+
+    unique_rc = _unique_sorted(rc)
 
     if h.size > 0:
         unique_h = _unique_sorted(np.concatenate([h, brute["h"]]))
@@ -469,9 +652,7 @@ def main() -> None:
 
     _print_average_percentage_differences(beta, h, rc, J, brute)
 
-    out_dir = Path(config.paths.plot_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    out_path = out_dir / args.out
+    out_path = _plot_output_path(config, args.out)
 
     fig_w, fig_h = float(args.figsize[0]), float(args.figsize[1])
     fig = plt.figure(figsize=(fig_w, fig_h))
@@ -584,12 +765,12 @@ def main() -> None:
                     zorder=2,
                 )
 
-                h_text = f"h={float(h_val):.3f}"
+                h_text = rf"\textbf{{h={float(h_val):.3f}}}"
                 for j, (xb, yb) in enumerate(zip(beta_b.tolist(), J_b.tolist())):
                     brute_annotations.append((float(xb), float(yb), h_text, c, j))
 
     plt.yscale("log")
-    plt.ylabel(r"I MCSS$^{-1}$")
+    plt.ylabel(r"$\mathcal{J}$ MCSS$^{-1}$")
     plt.xlabel(r"$\beta$")
     ax.margins(x=0.08, y=0.18)
 
@@ -689,11 +870,11 @@ def main() -> None:
     style_handles: list[Line2D] = []
     if "cnn" in set(unique_rc.tolist()) and "cnn" in rc_to_plot:
         style_handles.append(
-            Line2D([0], [0], color="black", marker="o", linestyle="None", markersize=7, label="q-NN")
+            Line2D([0], [0], color="black", marker="o", linestyle="None", markersize=7, label=r"$p_B$-NN")
         )
     if "lcs" in set(unique_rc.tolist()) and "lcs" in rc_to_plot:
         style_handles.append(
-            Line2D([0], [0], color="black", marker="s", linestyle="None", markersize=6.5, label="LCS")
+            Line2D([0], [0], color="black", marker="s", linestyle="None", markersize=6.5, label="LGCS")
         )
     style_handles.append(
         Line2D([0], [0], color="black", marker="x", linestyle="None", markersize=8, label="Brute force")
@@ -705,12 +886,22 @@ def main() -> None:
         bbox_to_anchor=(0.5, -0.18),
         ncol=len(style_handles),
     )
-    plt.grid(True, which="both", alpha=0.2)
+    plt.grid(True, which="both", linewidth=0.8, color="0.69")
     plt.tight_layout()
     plt.savefig(out_path, bbox_inches="tight")
     plt.close()
 
     print(f"Saved plot to {out_path}")
+    plot_rate_differences(
+        config=config,
+        msm_dir=Path(args.msm_dir),
+        brute_dir=brute_dir,
+        regime_csv=Path(args.regime_csv),
+        out=args.rate_differences_out,
+        figsize=(float(args.figsize[0]), float(args.figsize[1])),
+        beta_min=args.beta_min,
+        beta_max=args.beta_max,
+    )
 
 
 if __name__ == "__main__":

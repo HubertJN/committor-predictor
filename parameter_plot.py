@@ -3,6 +3,14 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.patches import Rectangle
 
+plt.rcParams.update({
+    "font.family": "serif",
+    "font.size": 11,
+    "axes.labelsize": 10,
+    "legend.fontsize": 10,
+    "text.usetex": True,
+})
+
 # Load results
 df = pd.read_csv("models/parameter_search.csv")
 
@@ -58,8 +66,8 @@ for ax, ch in zip(axes.flatten(), channels):
     )
 
     ax.set_title(f"Channels={ch}")
-    ax.set_xlabel("FC Layers")
-    ax.set_ylabel("CNN Layers")
+    ax.set_xlabel("FC Blocks")
+    ax.set_ylabel("CNN Blocks")
     ax.set_xticks(range(len(fc_layers)))
     ax.set_xticklabels(fc_layers)
     ax.set_yticks(range(len(cnn_layers)))
@@ -77,5 +85,5 @@ fig.colorbar(im, cax=cbar_ax, label="RMSE")
 plt.suptitle("Heatgrid of RMSE Across Hyperparameters", fontsize=14)
 plt.tight_layout(rect=[0, 0, 0.9, 0.95])
 
-plt.savefig("figures/parameter_search.pdf")
+plt.savefig("figures/parameter_search.svg")
 plt.close()

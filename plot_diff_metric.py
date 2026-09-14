@@ -50,14 +50,14 @@ plt.rcParams.update(
         "ytick.labelsize": FONT_SIZE * 0.9,
         "legend.fontsize": FONT_SIZE * 0.9,
         "figure.titlesize": FONT_SIZE * 1.1,
+        "text.usetex": True,
+        "font.family": "serif",
     }
 )
 
-mpl.rcParams["svg.fonttype"] = "none"
-
 CACHE_SCHEMA_VERSION = 3
 GROUP_NAMES = ("low_h", "mid_h", "high_h")
-METHODS = ("cnn", "lcs", "fk")
+METHODS = ("cnn", "LGCS", "fk")
 
 
 def lighten_color(color: str, amount: float = 0.25):
@@ -65,51 +65,50 @@ def lighten_color(color: str, amount: float = 0.25):
     return tuple(rgb + (1.0 - rgb) * amount)
 
 
-def load_runs_from_csv(csv_path: str | Path) -> tuple[list[tuple[float, float]], list[tuple[float, float]], list[tuple[float, float]]]:
-    """Load (beta, h) pairs from CSV and group by lowest/middle/highest h per beta.
-    
+def load_runs_from_csv(
+    csv_path: str | Path, n_series: int = 3
+) -> tuple[list[tuple[float, float]], ...]:
+    """Load (beta, h) pairs from CSV and group into series by rank in h.
+
+    Series are ranked downwards from the largest h at each beta, so a beta
+    with fewer than n_series field values drops out of the lowest-h series
+    rather than shifting every other series along by one.
+
     Expected CSV format:
       h,beta,dn,up
     """
     csv_path = Path(csv_path)
     if not csv_path.exists():
         raise FileNotFoundError(f"CSV file not found: {csv_path}")
-    
-    # Parse CSV manually to avoid dependencies
-    runs_lowest = []
-    runs_middle = []
-    runs_highest = []
-    
-    # Group by beta
-    beta_to_h = {}
-    
-    with open(csv_path, 'r') as f:
-        header = f.readline().strip()
+
+    beta_to_h: dict[float, set[float]] = {}
+    with open(csv_path, "r") as f:
+        f.readline()  # discard header
         for line in f:
-            parts = line.strip().split(',')
+            parts = line.strip().split(",")
             if len(parts) < 2:
                 continue
             try:
-                h = float(parts[0])
-                beta = float(parts[1])
-                if beta not in beta_to_h:
-                    beta_to_h[beta] = []
-                beta_to_h[beta].append(h)
+                h, beta = float(parts[0]), float(parts[1])
             except ValueError:
                 continue
-    
-    # For each beta, sort h values and classify
-    for beta in sorted(beta_to_h.keys()):
+            beta_to_h.setdefault(beta, set()).add(h)
+
+    series: list[list[tuple[float, float]]] = [[] for _ in range(n_series)]
+    for beta in sorted(beta_to_h):
         h_values = sorted(beta_to_h[beta])
-        
-        if len(h_values) >= 1:
-            runs_lowest.append((beta, h_values[0]))
-        if len(h_values) >= 2:
-            runs_middle.append((beta, h_values[len(h_values) // 2]))
-        if len(h_values) >= 3:
-            runs_highest.append((beta, h_values[-1]))
-    
-    return runs_lowest, runs_middle, runs_highest
+        if len(h_values) < n_series:
+            print(f"beta={beta:.3f}: only {len(h_values)} field values; "
+                  f"omitted from the {n_series - len(h_values)} lowest-h series")
+        for rank in range(min(n_series, len(h_values))):
+            series[rank].append((beta, h_values[-1 - rank]))
+
+    for rank, runs in enumerate(series):
+        label = "ABC"[rank]
+        print(f"Series {label}: " + ", ".join(f"({b:.3f}, {h:.3f})" for b, h in runs))
+
+    # Call site expects (lowest, middle, highest); series[0] is the highest h.
+    return tuple(reversed(series))
 
 
 def _load_model_from_checkpoint(checkpoint_path: str | Path, device: str) -> CNN:
@@ -208,7 +207,7 @@ def _build_cache_payload(
             "betas": list(betas),
             "fractions": {
                 "cnn": list(fractions_cnn),
-                "lcs": list(fractions_cluster),
+                "LGCS": list(fractions_cluster),
                 "fk": list(fractions_fk),
             },
         },
@@ -217,7 +216,7 @@ def _build_cache_payload(
             "betas": list(betas_new),
             "fractions": {
                 "cnn": list(fractions_cnn_new),
-                "lcs": list(fractions_cluster_new),
+                "LGCS": list(fractions_cluster_new),
                 "fk": list(fractions_fk_new),
             },
         },
@@ -226,14 +225,14 @@ def _build_cache_payload(
             "betas": list(betas_newer),
             "fractions": {
                 "cnn": list(fractions_cnn_newer),
-                "lcs": list(fractions_cluster_newer),
+                "LGCS": list(fractions_cluster_newer),
                 "fk": list(fractions_fk_newer),
             },
         },
     ]
     worst_cases = {
         "cnn": {"fraction": float(worst_cnn_fraction), "beta": None if worst_cnn_beta is None else float(worst_cnn_beta), "h": None if worst_cnn_h is None else float(worst_cnn_h)},
-        "lcs": {"fraction": float(worst_cluster_fraction), "beta": None if worst_cluster_beta is None else float(worst_cluster_beta), "h": None if worst_cluster_h is None else float(worst_cluster_h)},
+        "LGCS": {"fraction": float(worst_cluster_fraction), "beta": None if worst_cluster_beta is None else float(worst_cluster_beta), "h": None if worst_cluster_h is None else float(worst_cluster_h)},
         "fk": {"fraction": float(worst_fk_fraction), "beta": None if worst_fk_beta is None else float(worst_fk_beta), "h": None if worst_fk_h is None else float(worst_fk_h)},
     }
     return {
@@ -273,7 +272,7 @@ def _save_data_cache(cache_path: str | Path, data: dict) -> None:
     group_names = np.asarray([g["name"] for g in groups], dtype=object)
     group_betas = np.asarray([np.asarray(g["betas"], dtype=float) for g in groups], dtype=object)
     group_frac_cnn = np.asarray([np.asarray(g["fractions"]["cnn"], dtype=float) for g in groups], dtype=object)
-    group_frac_lcs = np.asarray([np.asarray(g["fractions"]["lcs"], dtype=float) for g in groups], dtype=object)
+    group_frac_lcs = np.asarray([np.asarray(g["fractions"]["LGCS"], dtype=float) for g in groups], dtype=object)
     group_frac_fk = np.asarray([np.asarray(g["fractions"]["fk"], dtype=float) for g in groups], dtype=object)
 
     worst_methods = np.asarray(METHODS, dtype=object)
@@ -386,7 +385,7 @@ def _load_data_cache(
                     "betas": np.asarray(group_betas[i], dtype=float).tolist(),
                     "fractions": {
                         "cnn": np.asarray(group_frac_cnn[i], dtype=float).tolist(),
-                        "lcs": np.asarray(group_frac_lcs[i], dtype=float).tolist(),
+                        "LGCS": np.asarray(group_frac_lcs[i], dtype=float).tolist(),
                         "fk": np.asarray(group_frac_fk[i], dtype=float).tolist(),
                     },
                 }
@@ -398,6 +397,7 @@ def _load_data_cache(
         worst_h = np.asarray(cached["worst_h"], dtype=float)
         worst_cases = {}
         for i, method in enumerate(worst_methods):
+            method = "LGCS" if method.lower() == "lcs" else method
             worst_cases[method] = {
                 "fraction": float(worst_fraction[i]),
                 "beta": None if np.isnan(worst_beta[i]) else float(worst_beta[i]),
@@ -465,26 +465,26 @@ def main() -> None:
 
         betas = low_group["betas"]
         fractions_cnn = low_group["fractions"]["cnn"]
-        fractions_cluster = low_group["fractions"]["lcs"]
+        fractions_cluster = low_group["fractions"]["LGCS"]
         fractions_fk = low_group["fractions"]["fk"]
 
         betas_new = mid_group["betas"]
         fractions_cnn_new = mid_group["fractions"]["cnn"]
-        fractions_cluster_new = mid_group["fractions"]["lcs"]
+        fractions_cluster_new = mid_group["fractions"]["LGCS"]
         fractions_fk_new = mid_group["fractions"]["fk"]
 
         betas_newer = high_group["betas"]
         fractions_cnn_newer = high_group["fractions"]["cnn"]
-        fractions_cluster_newer = high_group["fractions"]["lcs"]
+        fractions_cluster_newer = high_group["fractions"]["LGCS"]
         fractions_fk_newer = high_group["fractions"]["fk"]
 
         all_predictions = cached_data["predictions"]
         worst_cnn_fraction = cached_data["worst_cases"]["cnn"]["fraction"]
         worst_cnn_beta = cached_data["worst_cases"]["cnn"]["beta"]
         worst_cnn_h = cached_data["worst_cases"]["cnn"]["h"]
-        worst_cluster_fraction = cached_data["worst_cases"]["lcs"]["fraction"]
-        worst_cluster_beta = cached_data["worst_cases"]["lcs"]["beta"]
-        worst_cluster_h = cached_data["worst_cases"]["lcs"]["h"]
+        worst_cluster_fraction = cached_data["worst_cases"]["LGCS"]["fraction"]
+        worst_cluster_beta = cached_data["worst_cases"]["LGCS"]["beta"]
+        worst_cluster_h = cached_data["worst_cases"]["LGCS"]["h"]
         worst_fk_fraction = cached_data["worst_cases"]["fk"]["fraction"]
         worst_fk_beta = cached_data["worst_cases"]["fk"]["beta"]
         worst_fk_h = cached_data["worst_cases"]["fk"]["h"]
@@ -582,7 +582,7 @@ def main() -> None:
                 mode=str(args.mode),
             )
             print(
-                f"beta={beta:.3f}, h={h:.3f}: outside ±{args.percent}% band ({args.mode}) "
+                rf"beta={beta:.3f}, h={h:.3f}: outside $\pm {args.percent}\%$ band ({args.mode}) "
                 f"CNN={frac_cnn:.4f} | LCS={frac_cluster:.4f} | FK={frac_fk:.4f}"
             )
 
@@ -669,7 +669,7 @@ def main() -> None:
                 mode=str(args.mode),
             )
             print(
-                f"beta={beta:.3f}, h={h:.3f}: outside ±{args.percent}% band ({args.mode}) "
+                rf"beta={beta:.3f}, h={h:.3f}: outside $\pm {args.percent}\%$ band ({args.mode}) "
                 f"CNN={frac_cnn:.4f} | LCS={frac_cluster:.4f} | FK={frac_fk:.4f}"
             )
 
@@ -756,7 +756,7 @@ def main() -> None:
                 mode=str(args.mode),
             )
             print(
-                f"beta={beta:.3f}, h={h:.3f}: outside ±{args.percent}% band ({args.mode}) "
+                rf"beta={beta:.3f}, h={h:.3f}: outside $\pm {args.percent}\%$ band ({args.mode}) "
                 f"CNN={frac_cnn:.4f} | LCS={frac_cluster:.4f} | FK={frac_fk:.4f}"
             )
 
@@ -862,8 +862,8 @@ def main() -> None:
     # Create legend 1: markers (Metric type)
     from matplotlib.lines import Line2D
     marker_handles = [
-        Line2D([0], [0], marker="s", color="w", markerfacecolor="black", markersize=10, label="LCS"),
-        Line2D([0], [0], marker="o", color="w", markerfacecolor="black", markersize=10, label="q-NN"),
+        Line2D([0], [0], marker="s", color="w", markerfacecolor="black", markersize=10, label="LGCS"),
+        Line2D([0], [0], marker="o", color="w", markerfacecolor="black", markersize=10, label=r"$p_B$-NN"),
         Line2D([0], [0], marker="^", color="w", markerfacecolor="black", markersize=10, label="FK"),
     ]
     legend1 = ax.legend(
@@ -894,7 +894,7 @@ def main() -> None:
         text.set_color(color)
 
     ax.set_xlabel(r"$\beta$")
-    ax.set_ylabel(f"Fraction outside ±{args.percent}% band")
+    ax.set_ylabel(rf"Fraction outside $\pm {args.percent}\%$ band")
     ax.grid(True, alpha=0.2)
     plt.tight_layout()
     plt.savefig(out_path, bbox_inches='tight')
@@ -907,7 +907,7 @@ def main() -> None:
         plt.figure(figsize=(5, 5))
         ax = plt.gca()
         metric_name = metric_label.lower()
-        if metric_name in {"cluster", "cluster size", "lcs"}:
+        if metric_name in {"cluster", "cluster size", "lgcs"}:
             metric_marker = "s"
         elif metric_name in {"fk", "fortuin-kasteleyn"}:
             metric_marker = "^"
@@ -985,7 +985,7 @@ def main() -> None:
         upper_bound = np.clip(upper_bound, 0, 1)
         lower_bound = np.clip(lower_bound, 0, 1)
         
-        ax.plot(y_band, upper_bound, "--", color=colors["firebrick_red"], linewidth=2, alpha=0.7, label=f"±{args.percent}% band", zorder=4)
+        ax.plot(y_band, upper_bound, "--", color=colors["firebrick_red"], linewidth=2, alpha=0.7, label=rf"$\pm {args.percent}\%$ band", zorder=4)
         ax.plot(y_band, lower_bound, "--", color=colors["firebrick_red"], linewidth=2, alpha=0.7, zorder=4)
         ax.fill_between(y_band, lower_bound, upper_bound, color=colors["firebrick_red"], alpha=0.1, zorder=3)
         
@@ -1027,7 +1027,9 @@ def main() -> None:
         
         ax.set_xlabel("Target Committor")
         ax.set_ylabel(f"Predicted Committor")
-        ax.set_title(f"β={beta:.3f}, h={h:.3f}\n(Fraction outside band: {fraction_outside:.4f})")
+        ax.set_title(rf"$\beta={beta:.3f}, h={h:.3f}$"
+                    "\n"
+                    rf"(Fraction outside band: {fraction_outside:.4f})")
         ax.grid(True, alpha=0.2, zorder=0)
         ax.legend()
         ax.set_aspect("equal")
@@ -1040,7 +1042,7 @@ def main() -> None:
     if worst_cnn_beta is not None and worst_cnn_h is not None:
         y_true_worst_cnn, y_pred_cnn_worst, _, _ = all_predictions[(worst_cnn_beta, worst_cnn_h)]
 
-        create_scatter_plot(y_true_worst_cnn, y_pred_cnn_worst, "q-NN", worst_cnn_beta, worst_cnn_h, worst_cnn_fraction, args, out_dir, config)
+        create_scatter_plot(y_true_worst_cnn, y_pred_cnn_worst, r"$p_B$-NN", worst_cnn_beta, worst_cnn_h, worst_cnn_fraction, args, out_dir, config)
         worst_cnn_path = out_dir / f"committor_scatter_cnn_{worst_cnn_beta:.3f}_{worst_cnn_h:.3f}.svg"
         plt.savefig(worst_cnn_path, bbox_inches='tight')
         plt.close()

@@ -21,8 +21,21 @@ from markov_deeptime import (
     load_count_matrix,
 )
 
+FONT_SIZE = 20
+plt.rcParams.update(
+    {
+        "font.size": FONT_SIZE,
+        "axes.titlesize": FONT_SIZE,
+        "axes.labelsize": FONT_SIZE,
+        "xtick.labelsize": FONT_SIZE * 0.9,
+        "ytick.labelsize": FONT_SIZE * 0.9,
+        "legend.fontsize": FONT_SIZE * 0.9,
+        "figure.titlesize": FONT_SIZE * 1.1,
+        "text.usetex": True,
+        "font.family": "serif",
+    }
+)
 
-mpl.rcParams["svg.fonttype"] = "none"
 
 BETA = 0.550
 H_FIELD = 0.070
@@ -99,11 +112,12 @@ def plot_panel(ax: plt.Axes, rc: str, title: str) -> None:
 
 def main() -> None:
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    fig, axes = plt.subplots(1, 2, figsize=(7.0, 3.0), sharey=True)
+    fig, axes = plt.subplots(2, 1, figsize=(8.0, 8.0), sharey=True)
 
     plot_panel(axes[0], "cnn", r"$p_B$-NN")
     plot_panel(axes[1], "lcs", "LGCS")
     axes[0].set_ylabel("Implied timescale")
+    axes[1].set_ylabel("Implied timescale")
     fig.tight_layout()
     fig.savefig(OUT_PATH, bbox_inches="tight")
     plt.close(fig)

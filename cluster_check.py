@@ -56,5 +56,5 @@ for ax, g in zip(axes, sel_grids):
     ax.axis('off')
 
 plt.tight_layout()
-plt.savefig("figures/cluster_check.pdf")
+plt.savefig(f"figures/{beta:.03f}_{h:.03f}/cluster_check.pdf")
 

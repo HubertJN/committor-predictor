@@ -18,9 +18,10 @@ plt.rcParams.update(
         "ytick.labelsize": FONT_SIZE * 0.9,
         "legend.fontsize": FONT_SIZE * 0.9,
         "figure.titlesize": FONT_SIZE * 1.1,
+        "text.usetex": True,
+        "font.family": "serif",
     }
 )
-mpl.rcParams["svg.fonttype"] = "none"
 
 
 COLORS = {
