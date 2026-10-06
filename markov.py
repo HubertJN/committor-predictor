@@ -6,7 +6,8 @@ from pathlib import Path
 from utils.config import load_config
 from utils.architecture import CNN
 from utils.dataset import load_hdf5_raw, uniform_filter
-from utils.clusters import largest_cluster_sizes_up
+from utils.clusters import largest_cluster_sizes_up, fk_largest_cluster_sizes_up
+from concurrent.futures import ProcessPoolExecutor
 import gasp
 np.set_printoptions(linewidth=np.inf)
 import matplotlib.pyplot as plt
@@ -20,6 +21,48 @@ full_bins = None
 N = None
 S = None
 compute_q_for_frames = None
+
+
+FK_DRAWS = 32
+FK_SEED = 12345
+_FK_WORKERS = 10
+
+
+def _fk_chunk(payload):
+    frames, indices, beta, h, seed, n_draws = payload
+    return fk_largest_cluster_sizes_up(
+        frames, beta=beta, h=h, seed=seed, indices=indices, n_draws=n_draws
+    )
+
+
+_fk_pool = None
+
+
+def _get_fk_pool(workers):
+    """One pool for the whole run; it is re-created hundreds of times otherwise."""
+    global _fk_pool
+    if _fk_pool is None:
+        _fk_pool = ProcessPoolExecutor(max_workers=workers)
+    return _fk_pool
+
+
+def fk_sizes_parallel(frames, beta, h, seed=FK_SEED, n_draws=FK_DRAWS, offset=0, workers=_FK_WORKERS):
+    """Mean largest FK cluster per frame, evaluated across processes.
+
+    Per-frame seeds come from the frame's global index, so chunking the batch
+    reproduces the serial result exactly provided `offset` is carried through.
+    """
+    frames = np.asarray(frames)
+    indices = np.arange(frames.shape[0], dtype=np.int64) + int(offset)
+    if frames.shape[0] < 256 or workers <= 1:
+        return _fk_chunk((frames, indices, beta, h, seed, n_draws))
+
+    splits = np.array_split(np.arange(frames.shape[0]), workers)
+    payloads = [
+        (frames[s], indices[s], beta, h, seed, n_draws) for s in splits if s.size
+    ]
+    pool = _get_fk_pool(workers)
+    return np.concatenate(list(pool.map(_fk_chunk, payloads)))
 
 
 def _uniform_filter_any(labels: np.ndarray, num_bins: int = 10, seed: int = 42, total_samples: int = 10000) -> np.ndarray:
@@ -214,8 +257,18 @@ def run_one(
             return largest_cluster_sizes_up(frames)
 
         compute_q_for_frames = _q_from_frames
+    elif rc == "fk":
+        if lcs_qab is None:
+            raise ValueError("fk requires explicit (q_A, q_B) bounds via --qA and --qB")
+        qA, qB = lcs_qab
+        print(f"Using mean largest FK cluster RC with (q_A, q_B)=({qA:.6g}, {qB:.6g})")
+
+        def _q_from_frames(frames: np.ndarray) -> np.ndarray:
+            return fk_sizes_parallel(frames, beta=beta, h=h)
+
+        compute_q_for_frames = _q_from_frames
     else:
-        raise ValueError("rc must be 'cnn' or 'lcs'")
+        raise ValueError("rc must be 'cnn', 'lcs' or 'fk'")
 
     _, attrs_all, _ = load_hdf5_raw(h5path, load_grids=False)
     if rc == "cnn":
@@ -285,7 +338,7 @@ def run_one(
         for i in range(ngrids):
             test_traj[i] = gasp.grids[-1][i].grid
                 
-        lcs_test = largest_cluster_sizes_up(test_traj)
+        lcs_test = compute_q_for_frames(test_traj)
         q_A_refined = float(np.quantile(lcs_test, 0.85))
         print(f"Test run: q_A refined to {q_A_refined:.1f} (75th percentile of {sweep}-sweep endpoints LCS)")
         q_A = q_A_refined
@@ -306,7 +359,10 @@ def run_one(
         if device == "cuda":
             torch.cuda.empty_cache()
 
-        q_main = np.asarray(attrs_all[subset_indices, 1], dtype=float)
+        if rc == "fk":
+            q_main = compute_q_for_frames(grids_main)
+        else:
+            q_main = np.asarray(attrs_all[subset_indices, 1], dtype=float)
     
     print("Basins:", q_A, q_B)
     print("RC range:", float(np.min(q_main)), float(np.max(q_main)))
@@ -332,7 +388,6 @@ def run_one(
         print(f"Bin {b}: sampled frame index {sampled}")
 
     m_list = [8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192]
-    m_list = [64]
     n_repeats = 1 
     C_dict = {}
 
@@ -412,21 +467,21 @@ def main() -> None:
     )
     parser.add_argument(
         "--rc",
-        choices=["cnn", "lcs"],
+        choices=["cnn", "lcs", "fk"],
         default="cnn",
-        help="Reaction coordinate used to bin the MSM: CNN committor or largest cluster size",
+        help="Reaction coordinate used to bin the MSM: CNN committor, largest geometric cluster size, or mean largest FK cluster size",
     )
     parser.add_argument(
         "--qA",
         type=float,
         default=None,
-        help="q_A bound for --rc lcs (cluster-size units)",
+        help="q_A bound for --rc lcs/fk (cluster-size units)",
     )
     parser.add_argument(
         "--qB",
         type=float,
         default=None,
-        help="q_B bound for --rc lcs (cluster-size units)",
+        help="q_B bound for --rc lcs/fk (cluster-size units)",
     )
     parser.add_argument(
         "--model-path",
