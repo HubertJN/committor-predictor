@@ -92,6 +92,32 @@ def count_matrix(start_states, end_states, n_states):
     return np.bincount(flat, minlength=n_states**2).reshape(n_states, n_states)
 
 
+def counts_from_values(seed_values, frame_values, lags, edges):
+    """Count matrices at every lag from stored CV values.
+
+    Parameters
+    ----------
+    seed_values : numpy.ndarray, shape (n_seeds,)
+        CV of each starting configuration.
+    frame_values : numpy.ndarray, shape (n_seeds, replicas, n_lags)
+        CV of replica r of seed s after lags[k] sweeps.
+    lags : sequence of int
+    edges : numpy.ndarray
+        From state_edges.
+
+    Returns
+    -------
+    dict of int -> numpy.ndarray of int64, shape (len(edges) + 1,) * 2
+    """
+    n_states = len(edges) + 1
+    replicas = frame_values.shape[1]
+    start = np.repeat(assign_states(seed_values, edges)[:, None], replicas, axis=1)
+    return {
+        int(lag): count_matrix(start, assign_states(frame_values[:, :, k], edges), n_states)
+        for k, lag in enumerate(lags)
+    }
+
+
 # ---------------------------------------------------------------- one lag
 
 def transition_matrix(C):
