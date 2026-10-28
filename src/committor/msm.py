@@ -28,6 +28,10 @@ timescale (relative spread over three consecutive lags <= 0.2). If there is
 none, it is the lag with the smallest Chapman-Kolmogorov error ||T(m)^2 - T(2m)||.
 Lags whose stationary distribution has pi[-1] > 0.999 or pi[0] < 1e-4 are
 never selected.
+
+The published CNN and LGCS rates (April 2026) used a plateau threshold of 0.1,
+except (0.576, 0.073), which was rerun with 0.2; the FK rates used 0.2. The
+lags actually published are listed in config/published_lags.csv.
 """
 
 import numpy as np
@@ -193,7 +197,7 @@ def select_lag(lags, plateau, ck_error, pi_first, pi_last, threshold=PLATEAU_THR
     return int(min((s[1], s[2]) for s in scores)[1]), False
 
 
-def analyse(counts, L, rng, n_bootstrap=1000):
+def analyse(counts, L, rng, n_bootstrap=1000, plateau_threshold=PLATEAU_THRESHOLD):
     """Rate and diagnostics at every lag, and the selected lag.
 
     Parameters
@@ -204,6 +208,7 @@ def analyse(counts, L, rng, n_bootstrap=1000):
     rng : numpy.random.Generator
         Used for the bootstrap, lag by lag in increasing order.
     n_bootstrap : int
+    plateau_threshold : float
 
     Returns
     -------
@@ -242,7 +247,9 @@ def analyse(counts, L, rng, n_bootstrap=1000):
         low.append(lo)
         high.append(hi)
 
-    selected, has_plateau = select_lag(lags, plateau, ck_error, pi_first, pi_last)
+    selected, has_plateau = select_lag(
+        lags, plateau, ck_error, pi_first, pi_last, threshold=plateau_threshold
+    )
     return {
         "lags": np.asarray(lags),
         "rate": np.asarray(rate),
