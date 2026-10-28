@@ -24,14 +24,15 @@ row of C from a multinomial with that row's total and frequencies.
 Lag selection
 -------------
 The selected lag is the smallest lag inside a plateau of the slowest implied
-timescale (relative spread over three consecutive lags <= 0.2). If there is
+timescale (relative spread over three consecutive lags <= PLATEAU_THRESHOLD,
+0.1). If there is
 none, it is the lag with the smallest Chapman-Kolmogorov error ||T(m)^2 - T(2m)||.
 Lags whose stationary distribution has pi[-1] > 0.999 or pi[0] < 1e-4 are
 never selected.
 
-The published CNN and LGCS rates (April 2026) used a plateau threshold of 0.1,
-except (0.576, 0.073), which was rerun with 0.2; the FK rates used 0.2. The
-lags actually published are listed in config/published_lags.csv.
+0.1 is the canonical threshold. The published CNN and LGCS rates (April 2026)
+used it, except (0.576, 0.073), which was rerun with 0.2; the published FK rates
+used 0.2. The lags actually published are listed in config/published_lags.csv.
 """
 
 import numpy as np
@@ -44,7 +45,7 @@ BASIN_LAG = 8
 CNN_QA_FLOOR = 0.01
 CNN_QB = 0.995
 RETENTION_THRESHOLD = 0.5
-PLATEAU_THRESHOLD = 0.2
+PLATEAU_THRESHOLD = 0.1
 
 
 # ---------------------------------------------------------------- states

@@ -10,9 +10,10 @@ give the published figure; --source package uses those written by
 committor.analysis.run (results/msm/counts_{tag}_{cv}.npz), which come from
 the regenerated trajectories and differ from the published ones.
 
-The published figure circles lag 256 in both panels, which is the selection
-with threshold 0.2 (the default here). The published CNN rate at this
-condition used threshold 0.1, which selects 1024 (config/published_lags.csv).
+The circled lag is the selection at the canonical threshold 0.1
+(msm.PLATEAU_THRESHOLD), which is the lag of the published CNN rate. The
+published figure circles lag 256 in both panels, the selection at 0.2;
+--plateau-threshold 0.2 reproduces it.
 
 Example:
     python scripts/figures/its_diagnostic.py
@@ -63,7 +64,7 @@ def main():
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--source", choices=["legacy", "package"], default="legacy")
     p.add_argument("--legacy-dir", type=Path, default=LEGACY_DATA)
-    p.add_argument("--plateau-threshold", type=float, default=0.2)
+    p.add_argument("--plateau-threshold", type=float, default=msm.PLATEAU_THRESHOLD)
     p.add_argument("--out-dir", type=Path, default=paths.figure_dir())
     args = p.parse_args()
     args.out_dir.mkdir(parents=True, exist_ok=True)

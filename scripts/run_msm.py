@@ -4,8 +4,8 @@ Prints, for each condition and CV, the selected lag and the rate relative to
 the brute-force rate.
 
 Example:
-    python scripts/run_msm.py --tags 0.550_0.070 --cvs cnn lgcs_legacy
-    python scripts/run_msm.py --all --plateau-threshold 0.1
+    python scripts/run_msm.py --tags 0.550_0.070 --cvs cnn lgcs
+    python scripts/run_msm.py --all
 """
 
 import argparse
@@ -23,7 +23,7 @@ def main():
     which = p.add_mutually_exclusive_group(required=True)
     which.add_argument("--tags", nargs="+", help="conditions, e.g. 0.550_0.070")
     which.add_argument("--all", action="store_true", help="every condition with a CV file")
-    p.add_argument("--cvs", nargs="+", default=["cnn", "lgcs_legacy", "fk"], choices=CVS)
+    p.add_argument("--cvs", nargs="+", default=["cnn", "lgcs", "fk"], choices=CVS)
     p.add_argument("--plateau-threshold", type=float, default=msm.PLATEAU_THRESHOLD)
     p.add_argument("--bootstrap", type=int, default=1000)
     p.add_argument("--rng-seed", type=int, default=0)

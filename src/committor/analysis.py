@@ -5,7 +5,8 @@ values a CV uses, how its state bounds are set, and where results are written.
 
 CV names accepted here are those of committor.database plus
 lgcs_legacy  seeds from periodic LGCS, frames and basin from open-boundary
-             LGCS: the mixture the original markov.py used.
+             LGCS: the mixture the original markov.py used. Kept only to
+             reproduce published rates; use lgcs (periodic throughout).
 """
 
 import numpy as np
