@@ -587,9 +587,9 @@ def main() -> None:
     )
     parser.add_argument(
         "--rc",
-        choices=["cnn", "lcs", "both"],
-        default="both",
-        help="Which MSM reaction-coordinate curve(s) to plot",
+        choices=["cnn", "lcs", "fk", "both", "all"],
+        default="all",
+        help="Which MSM reaction-coordinate curve(s) to plot: 'both' = cnn and lcs, 'all' adds fk",
     )
     args = parser.parse_args()
 
@@ -616,6 +616,8 @@ def main() -> None:
 
     if args.rc == "both":
         rc_to_plot = ["cnn", "lcs"]
+    elif args.rc == "all":
+        rc_to_plot = ["cnn", "lcs", "fk"]
     else:
         rc_to_plot = [args.rc]
 
@@ -662,6 +664,7 @@ def main() -> None:
     rc_style = {
         "cnn": {"fmt": "o", "linestyle": "-", "markersize": 7},
         "lcs": {"fmt": "s", "linestyle": "--", "markersize": 7},
+        "fk": {"fmt": "^", "linestyle": ":", "markersize": 7},
     }
     brute_annotations: list[tuple[float, float, str, tuple[float, float, float, float], int]] = []
 
@@ -875,6 +878,10 @@ def main() -> None:
     if "lcs" in set(unique_rc.tolist()) and "lcs" in rc_to_plot:
         style_handles.append(
             Line2D([0], [0], color="black", marker="s", linestyle="None", markersize=6.5, label="LGCS")
+        )
+    if "fk" in set(unique_rc.tolist()) and "fk" in rc_to_plot:
+        style_handles.append(
+            Line2D([0], [0], color="black", marker="^", linestyle="None", markersize=7, label="FK")
         )
     style_handles.append(
         Line2D([0], [0], color="black", marker="x", linestyle="None", markersize=8, label="Brute force")
