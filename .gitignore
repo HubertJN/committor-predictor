@@ -4,3 +4,6 @@ models/*
 data/*
 ising-generator/
 pytorch.sif
+models
+results/
+*.egg-info/
