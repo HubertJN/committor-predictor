@@ -19,13 +19,14 @@ pytest
 - `src/committor/` - the library
   - `conditions` - the (beta, h) table in `config/conditions.csv` and the LGCS/FK q_B bounds
   - `paths` - where GASP data, models and results live
-  - `grids`, `training_data`, `trajectories` - readers for GASP output
+  - `grids`, `training_data`, `trajectories` - readers for GASP output (`training_data` also rebuilds the CNN test split)
   - `model` - the CNN committor and its predictions
   - `clusters` - LGCS (periodic or open boundaries) and FK cluster sizes
   - `database` - every CV evaluated on every stored configuration, one HDF5 file per condition
   - `msm` - states, count matrices, lag selection, rates and bootstrap intervals
   - `analysis` - from the database to MSM rates for one condition and CV
   - `brute_force` - maximum-likelihood rates from nucleation swarms
+  - `sigmoid` - the fitted map from cluster size to committor
 - `scripts/` - programs you run: `build_database.py`, `run_msm.py`, `figures/*.py`
 - `config/` - `conditions.csv`, and `published_lags.csv` (the lag of each published rate)
 - `tests/` - pytest tests, one file per module

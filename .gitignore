@@ -7,3 +7,6 @@ pytorch.sif
 models
 results/
 *.egg-info/
+__pycache__/
+*.pyc
+results/

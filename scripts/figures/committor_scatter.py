@@ -22,95 +22,22 @@ Example:
 """
 
 import argparse
-import math
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 import torch
 from matplotlib.colors import to_rgb
-from scipy.optimize import curve_fit
 
 from committor import clusters, conditions, model, paths, training_data
+from committor.sigmoid import fitted
 
 BAND = 0.025
-SUBSET_BINS = 10
-SUBSET_MAX = 10000
-TEST_FRACTION = 0.2
-SPLIT_SEED = 42
 COORDINATES = ("cnn", "lgcs", "fk")
 MARKERS = {"cnn": "o", "lgcs": "s", "fk": "^"}
 # worst condition of each coordinate, from --scan
 PANELS = {"cnn": (0.511, 0.040), "lgcs": (0.511, 0.058), "fk": (0.511, 0.028)}
 BLUE, RED, GREEN = "#1F77B4", "#D62728", "#2CA02C"
-
-
-def uniform_subset(pb, n_bins=SUBSET_BINS, max_total=SUBSET_MAX, seed=SPLIT_SEED):
-    """Rows of the training file in the subset that is uniform in p_B.
-
-    Every bin of p_B in [0, 1] gives the same number of rows, the size of the
-    smallest interior bin (capped at max_total / n_bins), drawn without
-    replacement; bins smaller than that give all their rows.
-
-    Returns
-    -------
-    numpy.ndarray of int, sorted
-    """
-    rng = np.random.RandomState(seed)
-    edges = np.linspace(0.0, 1.0, n_bins + 1)
-    rows = []
-    for i in range(n_bins):
-        upper = pb <= edges[i + 1] if i == n_bins - 1 else pb < edges[i + 1]
-        rows.append(np.flatnonzero((pb >= edges[i]) & upper))
-    k = min(min(len(r) for r in rows[1:-1]), max_total // n_bins)
-    picked = [rng.choice(r, size=min(k, len(r)), replace=False) for r in rows if min(k, len(r))]
-    return np.sort(np.concatenate(picked))
-
-
-def test_positions(n, test_fraction=TEST_FRACTION, seed=SPLIT_SEED):
-    """Positions in the subset of the test set (same as sklearn train_test_split)."""
-    return np.random.RandomState(seed).permutation(n)[: math.ceil(test_fraction * n)]
-
-
-def load_test_set(beta, h):
-    """Test grids and labels of a condition.
-
-    Returns
-    -------
-    dict with grids (n, L, L), pb (labels rounded to float32, as the models
-    were scored), pb_exact, pb_err, lgcs (from the GASP attrs) and pos (the
-    position of each grid in the uniform subset, which seeds its FK draws).
-    """
-    path = paths.training_file(conditions.tag(beta, h))
-    attrs = training_data.read_attrs(path)
-    subset = uniform_subset(attrs["pb"])
-    pos = test_positions(subset.size)
-    rows = subset[pos]
-    return {
-        "grids": training_data.read_grids(path, rows),
-        "pb": attrs["pb"][rows].astype(np.float32).astype(float),
-        "pb_exact": attrs["pb"][rows],
-        "pb_err": attrs["pb_err"][rows],
-        "lgcs": attrs["lgcs"][rows],
-        "pos": pos,
-    }
-
-
-def sigmoid(x, k, x0):
-    """Logistic in x shifted and rescaled to be 0 at x = 0 and 1 as x -> inf."""
-    base = 1.0 / (1.0 + np.exp(-k * (x - x0)))
-    base0 = 1.0 / (1.0 + np.exp(k * x0))
-    return (base - base0) / (1.0 - base0 + 1e-10)
-
-
-def fit_sigmoid(x, y):
-    """Least-squares (k, x0) of sigmoid(x) to y; (0.1, median x) if the fit fails."""
-    p0 = [0.1, float(np.median(x))]
-    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
-        try:
-            return tuple(curve_fit(sigmoid, x, y, p0=p0, maxfev=10000)[0])
-        except RuntimeError:
-            return tuple(p0)
 
 
 def predictions(beta, h, net=None, workers=3):
@@ -120,15 +47,15 @@ def predictions(beta, h, net=None, workers=3):
     -------
     dict with the test set of load_test_set plus pred_cnn, pred_lgcs, pred_fk.
     """
-    data = load_test_set(beta, h)
     tag = conditions.tag(beta, h)
+    data = training_data.load_test_set(paths.training_file(tag))
     if net is None:
         net = model.load_model(paths.model_file(tag), device="cpu")
     data["pred_cnn"] = model.predict(net, data["grids"])
-    data["pred_lgcs"] = sigmoid(data["lgcs"], *fit_sigmoid(data["lgcs"], data["pb"]))
+    data["pred_lgcs"] = fitted(data["lgcs"], data["pb"])
     data["fk"] = clusters.fk_parallel(data["grids"], beta, h, indices=data["pos"],
                                       workers=workers)
-    data["pred_fk"] = sigmoid(data["fk"], *fit_sigmoid(data["fk"], data["pb"]))
+    data["pred_fk"] = fitted(data["fk"], data["pb"])
     return data
 
 

@@ -1,7 +1,7 @@
 """Figure diff_fraction: fraction of test-set committor predictions outside a +-2.5% band.
 
 For each condition the held-out test set of the CNN training split is rebuilt
-(test_split), and three predictions of p_B are compared with the brute-force
+(committor.training_data.load_test_set), and three predictions of p_B are compared with the brute-force
 label: the CNN, a sigmoid fitted to the LGCS and a sigmoid fitted to the mean
 largest FK cluster (32 bond draws). The sigmoids are fitted on the test set
 itself. Conditions are grouped by the rank of h at each beta: A the highest h
@@ -26,17 +26,12 @@ import matplotlib.pyplot as plt
 import numpy as np
 import torch
 from matplotlib.lines import Line2D
-from scipy.optimize import curve_fit
 
 from committor import clusters, conditions, model, paths, training_data
+from committor.sigmoid import fitted
 
 BAND = 0.025
 EXCLUDED = ("0.511_0.028",)
-# test split of the CNN training (utils/dataset.prepare_subset of the original code)
-SPLIT_SEED = 42
-SPLIT_BINS = 10
-SPLIT_TOTAL = 10000
-TEST_SIZE = 0.2
 METHODS = ("cnn", "lgcs", "fk")
 MARKERS = {"cnn": ("o", 60), "lgcs": ("s", 60), "fk": ("^", 70)}
 LABELS = {"cnn": r"$p_B$-NN", "lgcs": "LGCS", "fk": "FK"}
@@ -46,46 +41,6 @@ SERIES = {
     "B": ("#2CA02C", "#98DF8A", "--"),
     "C": ("#1F77B4", "#AEC7E8", "-"),
 }
-
-
-def uniform_subset(pb, n_bins=SPLIT_BINS, total=SPLIT_TOTAL, seed=SPLIT_SEED):
-    """Indices of a subset with equal counts in each p_B bin, as used to train the CNN.
-
-    The count per bin is the smallest interior bin, capped at total // n_bins;
-    the first and last bins contribute at most that many. Drawn with the legacy
-    numpy RandomState so that the original subsets are reproduced.
-    """
-    edges = np.linspace(0, 1, n_bins + 1)
-    bins = []
-    for i in range(n_bins):
-        upper = pb <= edges[i + 1] if i == n_bins - 1 else pb < edges[i + 1]
-        bins.append(np.flatnonzero((pb >= edges[i]) & upper))
-    k = min(min(len(b) for b in bins[1:-1]), total // n_bins)
-    rng = np.random.RandomState(seed)
-    chosen = [rng.choice(b, size=min(k, len(b)), replace=False) for b in bins if min(k, len(b))]
-    return np.sort(np.concatenate(chosen))
-
-
-def test_split(n, test_size=TEST_SIZE, seed=SPLIT_SEED):
-    """Test positions within a subset of size n (sklearn train_test_split, shuffled)."""
-    return np.random.RandomState(seed).permutation(n)[: math.ceil(test_size * n)]
-
-
-def sigmoid(x, k, x0):
-    """Logistic in x, shifted and rescaled so that sigmoid(0) = 0."""
-    base = 1.0 / (1.0 + np.exp(-k * (x - x0)))
-    base0 = 1.0 / (1.0 + np.exp(k * x0))
-    return (base - base0) / (1.0 - base0 + 1e-10)
-
-
-def fit_sigmoid(x, y):
-    """Least-squares (k, x0) of sigmoid; (0.1, median x) if the fit fails."""
-    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
-        try:
-            popt, _ = curve_fit(sigmoid, x, y, p0=[0.1, float(np.median(x))], maxfev=10000)
-            return float(popt[0]), float(popt[1])
-        except RuntimeError:
-            return 0.1, float(np.median(x))
 
 
 def fraction_outside(y_true, y_pred, band=BAND):
@@ -99,22 +54,14 @@ def predictions(condition, workers=3):
     -------
     dict of str -> numpy.ndarray, keys pb, cnn, lgcs, fk
     """
-    path = paths.training_file(condition.tag)
-    attrs = training_data.read_attrs(path)
-    subset = uniform_subset(attrs["pb"])
-    test = test_split(subset.size)
-    rows = subset[test]
-    # labels went through float32 in training; keep that so the band test matches
-    pb = attrs["pb"][rows].astype(np.float32).astype(np.float64)
-    grids = training_data.read_grids(path, rows)
-
+    data = training_data.load_test_set(paths.training_file(condition.tag))
+    pb, grids = data["pb"], data["grids"]
     net = model.load_model(paths.model_file(condition.tag), device="cpu")
-    out = {"pb": pb, "cnn": model.predict(net, grids)}
-    lgcs = attrs["lgcs"][rows]
-    out["lgcs"] = sigmoid(lgcs, *fit_sigmoid(lgcs, pb))
+    out = {"pb": pb, "cnn": model.predict(net, grids), "lgcs": fitted(data["lgcs"], pb)}
     # FK draws are seeded by the position in the subset, as originally
-    fk = clusters.fk_parallel(grids, condition.beta, condition.h, indices=test, workers=workers)
-    out["fk"] = sigmoid(fk, *fit_sigmoid(fk, pb))
+    fk = clusters.fk_parallel(grids, condition.beta, condition.h, indices=data["pos"],
+                              workers=workers)
+    out["fk"] = fitted(fk, pb)
     return out
 
 

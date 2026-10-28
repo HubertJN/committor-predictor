@@ -7,6 +7,8 @@ grids    (n, L*L/8) uint8, packed bits (see committor.grids)
 attrs    (n, 4) float64, columns ATTR_COLUMNS
 """
 
+import math
+
 import h5py
 import numpy as np
 
@@ -60,3 +62,62 @@ def read_grids(path, indices=None):
     if indices is not None:
         packed = packed[np.asarray(indices)]
     return gridlib.unpack(packed, L)
+
+
+# ------------------------------------------------- the CNN train/test split
+
+SPLIT_BINS = 10
+SPLIT_MAX = 10000
+TEST_FRACTION = 0.2
+SPLIT_SEED = 42
+
+
+def uniform_subset(pb, n_bins=SPLIT_BINS, max_total=SPLIT_MAX, seed=SPLIT_SEED):
+    """Rows of a training file in the subset, uniform in p_B, that the CNN was trained on.
+
+    Every bin of p_B in [0, 1] gives the same number of rows, the size of the
+    smallest interior bin (capped at max_total / n_bins), drawn without
+    replacement with the legacy numpy RandomState; bins smaller than that give
+    all their rows.
+
+    Returns
+    -------
+    numpy.ndarray of int, sorted
+    """
+    rng = np.random.RandomState(seed)
+    edges = np.linspace(0.0, 1.0, n_bins + 1)
+    rows = []
+    for i in range(n_bins):
+        upper = pb <= edges[i + 1] if i == n_bins - 1 else pb < edges[i + 1]
+        rows.append(np.flatnonzero((pb >= edges[i]) & upper))
+    k = min(min(len(r) for r in rows[1:-1]), max_total // n_bins)
+    picked = [rng.choice(r, size=min(k, len(r)), replace=False) for r in rows if min(k, len(r))]
+    return np.sort(np.concatenate(picked))
+
+
+def test_positions(n, test_fraction=TEST_FRACTION, seed=SPLIT_SEED):
+    """Positions within a subset of size n of its test set (as sklearn train_test_split)."""
+    return np.random.RandomState(seed).permutation(n)[: math.ceil(test_fraction * n)]
+
+
+def load_test_set(path):
+    """Test grids and labels of a training file.
+
+    Returns
+    -------
+    dict with grids (n, L, L), pb (labels rounded to float32, as the models
+    were scored), pb_exact, pb_err, lgcs (from the GASP attrs) and pos (the
+    position of each grid in the uniform subset, which seeds its FK draws).
+    """
+    attrs = read_attrs(path)
+    subset = uniform_subset(attrs["pb"])
+    pos = test_positions(subset.size)
+    rows = subset[pos]
+    return {
+        "grids": read_grids(path, rows),
+        "pb": attrs["pb"][rows].astype(np.float32).astype(float),
+        "pb_exact": attrs["pb"][rows],
+        "pb_err": attrs["pb_err"][rows],
+        "lgcs": attrs["lgcs"][rows],
+        "pos": pos,
+    }
