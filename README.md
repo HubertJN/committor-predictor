@@ -31,6 +31,7 @@ pytest
 - `config/` - `conditions.csv`, and `published_lags.csv` (the lag of each published rate)
 - `tests/` - pytest tests, one file per module
 - `models/` - trained CNN weights
+- `legacy/` - the original scripts, kept for reference (see `legacy/README.md`)
 
 ## Data locations
 
