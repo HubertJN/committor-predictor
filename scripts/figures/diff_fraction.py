@@ -4,8 +4,8 @@ For each condition the held-out test set of the CNN training split is rebuilt
 (committor.training_data.load_test_set), and three predictions of p_B are compared with the brute-force
 label: the CNN, a sigmoid fitted to the LGCS and a sigmoid fitted to the mean
 largest FK cluster (32 bond draws). The sigmoids are fitted on the test set
-itself. Conditions are grouped by the rank of h at each beta: A the highest h
-(fast nucleation), C the lowest (slow). The circled points a, b, c mark the
+itself. Conditions are grouped by regime (config/conditions.csv): A fast (highest h
+at each beta), B intermediate, C slow (lowest h). The circled points a, b, c mark the
 largest fraction for the CNN, LGCS and FK.
 
 (0.511, 0.028) is left out, as in the paper (see the supplementary material).
@@ -82,14 +82,10 @@ def load_predictions(cache, tags, recompute=False, workers=3):
     return {tag: {m: stored[f"{tag}/{m}"] for m in ("pb",) + METHODS} for tag in tags}
 
 
-def series(conds, n_series=3):
-    """{'A': [...], 'B': [...], 'C': [...]} of conditions ranked by h at each beta, A highest."""
-    out = {name: [] for name in "ABC"[:n_series]}
-    for beta in sorted({c.beta for c in conds}):
-        at_beta = sorted((c for c in conds if c.beta == beta), key=lambda c: -c.h)
-        for name, c in zip(out, at_beta):
-            out[name].append(c)
-    return out
+def series(conds):
+    """{'A': [...], 'B': [...], 'C': [...]} of conditions by regime (fast, intermediate, slow)."""
+    return {conditions.REGIME_LETTERS[name]: [c for c in conds if c.regime == name]
+            for name in conditions.REGIMES}
 
 
 def plot(groups, fractions):

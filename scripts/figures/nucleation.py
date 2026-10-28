@@ -9,7 +9,7 @@ Brute-force rates are refitted from the GASP nucleation files with
 committor.brute_force.
 
 Points are coloured by beta; the dotted boxes group the conditions by regime
-(A fast, B intermediate, C slow: the highest, middle and lowest h at each beta)
+(A fast, B intermediate, C slow: the regime column of config/conditions.csv)
 and the solid box marks a highlighted condition. The published figure has no FK
 points; --fk adds them as triangles.
 
@@ -47,7 +47,7 @@ CV_STYLES = {
     "lgcs": {"label": "LGCS", "marker": "s", "lightness": 1.2},
     "fk": {"label": "FK", "marker": "^", "lightness": 1.0},
 }
-REGIMES = ("fast", "intermediate", "slow")
+REGIMES = conditions.REGIMES
 REGIME_BOXES = {"fast": ("A", "tab:red"), "intermediate": ("B", "tab:green"),
                 "slow": ("C", "tab:blue")}
 HIGHLIGHT = "0.511_0.028"
@@ -124,14 +124,9 @@ def collect_rates(cvs, counts_dir=COUNTS_DIR, n_bootstrap=N_BOOTSTRAP, processes
 
 
 def regimes(rows):
-    """{tag: regime}: at each beta the lowest h is slow, the highest fast, the rest intermediate."""
-    out = {}
-    for beta in sorted({r["beta"] for r in rows}):
-        hs = sorted({r["h"] for r in rows if r["beta"] == beta})
-        names = {1: ["intermediate"], 2: ["slow", "fast"]}.get(
-            len(hs), ["slow"] + ["intermediate"] * (len(hs) - 2) + ["fast"])
-        out.update({conditions.tag(beta, h): name for h, name in zip(hs, names)})
-    return out
+    """{tag: regime} of the conditions in rows, from config/conditions.csv."""
+    table = {c.tag: c.regime for c in conditions.load_conditions()}
+    return {r["tag"]: table[r["tag"]] for r in rows}
 
 
 def print_rates(rows):

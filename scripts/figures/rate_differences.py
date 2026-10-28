@@ -6,11 +6,11 @@ brute-force rates refitted from the GASP nucleation files. The error bar is
 linear propagation of the MSM half-width max(rate - low, high - rate) and the
 brute-force standard error, taken as independent.
 
-The published figure leaves out (0.511, 0.028) and assigns the regimes among
-the remaining conditions: at each beta the highest h is fast, the lowest slow
-and the middle one intermediate, so (0.511, 0.040) is slow and beta = 0.511
-has no intermediate point. --exclude changes the omitted conditions
-(--exclude with no tags keeps all 21).
+Regimes are those of config/conditions.csv, as in the nucleation figure.
+(0.511, 0.028) is left out by default, as in the paper, so beta = 0.511 has no
+slow point. The published figure instead ranked the regimes among the
+remaining conditions, which put (0.511, 0.040) in slow. --exclude changes the
+omitted conditions (--exclude with no tags keeps all 21).
 
 Example:
     python scripts/figures/rate_differences.py
