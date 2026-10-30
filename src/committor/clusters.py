@@ -2,12 +2,9 @@
 
 Conventions
 -----------
-- Clusters are of up (+1) spins with nearest-neighbour bonds. lgcs() can use
-  periodic boundaries, which is what GASP used for the LGCS column of the
-  training attrs, or open boundaries (scipy.ndimage.label's default), which is
-  what the original MSM scripts used for trajectory end frames. The two differ
-  whenever a cluster crosses the edge of the grid. FK clusters use open
-  boundaries, as in the original scripts.
+- Clusters are of up (+1) spins with nearest-neighbour bonds. lgcs() uses
+  periodic boundaries, as GASP does for the LGCS column of the training attrs.
+  FK clusters use open boundaries, as in the original scripts.
 - FK clusters keep each up-up bond with probability 1 - exp(-2 beta). The value
   of a frame is the mean largest cluster over n_draws bond draws. Each draw is
   seeded from (seed, beta, h, frame index, draw index), so a frame's value does
@@ -18,20 +15,17 @@ from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 from numba import njit
-from scipy.ndimage import label
 
 FK_SEED = 12345
 FK_DRAWS = 32
 
 
-def lgcs(grids, periodic=True):
-    """Largest geometric cluster of up spins for each grid.
+def lgcs(grids):
+    """Largest geometric cluster of up spins for each grid, with periodic boundaries.
 
     Parameters
     ----------
     grids : numpy.ndarray, shape (n, L, L)
-    periodic : bool
-        Periodic boundaries (as GASP) if True, open boundaries if False.
 
     Returns
     -------
@@ -39,11 +33,7 @@ def lgcs(grids, periodic=True):
     """
     out = np.empty(grids.shape[0])
     for i in range(grids.shape[0]):
-        if periodic:
-            out[i] = _largest_cluster_periodic(np.ascontiguousarray(grids[i]))
-        else:
-            labelled, n_clusters = label(grids[i] > 0)
-            out[i] = np.bincount(labelled.ravel())[1:].max() if n_clusters else 0
+        out[i] = _largest_cluster_periodic(np.ascontiguousarray(grids[i]))
     return out
 
 

@@ -1,7 +1,7 @@
 """Evaluate the CVs on GASP trajectory files and update the master database file.
 
 Example:
-    python scripts/build_database.py --tags 0.550_0.070 --cvs cnn lgcs lgcs_open fk
+    python scripts/build_database.py --tags 0.550_0.070 --cvs cnn lgcs fk
     python scripts/build_database.py --all
 """
 

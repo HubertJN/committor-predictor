@@ -15,7 +15,6 @@ import numpy as np
 
 from committor import analysis, conditions, database, msm, paths
 
-CVS = (*database.CVS, "lgcs_legacy")
 
 
 def main():
@@ -23,7 +22,7 @@ def main():
     which = p.add_mutually_exclusive_group(required=True)
     which.add_argument("--tags", nargs="+", help="conditions, e.g. 0.550_0.070")
     which.add_argument("--all", action="store_true", help="every condition with a CV file")
-    p.add_argument("--cvs", nargs="+", default=["cnn", "lgcs", "fk"], choices=CVS)
+    p.add_argument("--cvs", nargs="+", default=["cnn", "lgcs", "fk"], choices=database.CVS)
     p.add_argument("--plateau-threshold", type=float, default=msm.PLATEAU_THRESHOLD)
     p.add_argument("--bootstrap", type=int, default=1000)
     p.add_argument("--rng-seed", type=int, default=0)

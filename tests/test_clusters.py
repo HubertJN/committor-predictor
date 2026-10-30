@@ -6,7 +6,7 @@ from committor import clusters
 
 
 def _grid_with_wrapping_strip(L=8):
-    """Up spins in columns 0 and L-1: one cluster of 2L if periodic, two of L if open."""
+    """Up spins in columns 0 and L-1: one cluster of 2L across the periodic boundary."""
     g = -np.ones((1, L, L), dtype=np.int8)
     g[0, :, 0] = 1
     g[0, :, -1] = 1
@@ -15,23 +15,21 @@ def _grid_with_wrapping_strip(L=8):
 
 def test_lgcs_periodic_joins_across_boundary():
     g = _grid_with_wrapping_strip()
-    assert clusters.lgcs(g, periodic=True)[0] == 16
-    assert clusters.lgcs(g, periodic=False)[0] == 8
+    assert clusters.lgcs(g)[0] == 16
 
 
 def test_lgcs_all_down_and_all_up():
     g = np.stack([-np.ones((8, 8), np.int8), np.ones((8, 8), np.int8)])
-    assert np.array_equal(clusters.lgcs(g, periodic=True), [0, 64])
-    assert np.array_equal(clusters.lgcs(g, periodic=False), [0, 64])
+    assert np.array_equal(clusters.lgcs(g), [0, 64])
 
 
-def test_fk_bounded_by_lgcs_open():
+def test_fk_bounded_by_lgcs():
     """An FK cluster is a subset of a geometric cluster, so the mean largest
-    FK cluster never exceeds the open-boundary LGCS."""
+    FK cluster never exceeds the LGCS."""
     rng = np.random.default_rng(1)
     g = np.where(rng.random((4, 16, 16)) < 0.6, 1, -1).astype(np.int8)
     fk = clusters.fk(g, 0.55, 0.07, n_draws=4)
-    assert np.all(fk <= clusters.lgcs(g, periodic=False) + 1e-12)
+    assert np.all(fk <= clusters.lgcs(g) + 1e-12)
     assert np.all(fk > 0)
 
 

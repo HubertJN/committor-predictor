@@ -2,11 +2,6 @@
 
 This is the glue between committor.database and committor.msm: which stored
 values a CV uses, how its state bounds are set, and where results are written.
-
-CV names accepted here are those of committor.database plus
-lgcs_legacy  seeds from periodic LGCS, frames and basin from open-boundary
-             LGCS: the mixture the original markov.py used. Kept only to
-             reproduce published rates; use lgcs (periodic throughout).
 """
 
 import numpy as np
@@ -14,15 +9,6 @@ import numpy as np
 from committor import conditions, database, msm, paths
 
 N_BINS = {"cnn": msm.CNN_BINS}
-
-
-def cv_data(tag, cv):
-    """Lags and seed, frame and basin values of `cv` (see the module docstring)."""
-    if cv == "lgcs_legacy":
-        data = database.read_cv(tag, "lgcs_open")
-        data["seeds"] = database.read_cv(tag, "lgcs")["seeds"]
-        return data
-    return database.read_cv(tag, cv)
 
 
 def state_bounds(condition, cv, basin_values):
@@ -41,7 +27,7 @@ def counts(condition, cv):
     counts : dict of int -> numpy.ndarray
     q_A, q_B : float
     """
-    data = cv_data(condition.tag, cv)
+    data = database.read_cv(condition.tag, cv)
     lags = list(data["lags"])
     basin = data["basin"][:, :, lags.index(msm.BASIN_LAG)].ravel()
     q_A, q_B = state_bounds(condition, cv, basin)

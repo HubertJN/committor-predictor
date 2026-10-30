@@ -21,7 +21,7 @@ pytest
   - `paths` - where GASP data, models and results live
   - `grids`, `training_data`, `trajectories` - readers for GASP output (`training_data` also rebuilds the CNN test split)
   - `model` - the CNN committor and its predictions
-  - `clusters` - LGCS (periodic or open boundaries) and FK cluster sizes
+  - `clusters` - LGCS (periodic boundaries) and FK cluster sizes
   - `database` - every CV evaluated on every stored configuration, one HDF5 file per condition
   - `msm` - states, count matrices, lag selection, rates and bootstrap intervals
   - `analysis` - from the database to MSM rates for one condition and CV
@@ -48,7 +48,7 @@ Set with environment variables, defaulting to paths next to this repository:
 1. GASP (outside this repo) writes the training file and the MSM trajectory file for a
    condition (`GPU_2DIsing/tools/generate_msm_trajectories.py`).
 2. `python scripts/build_database.py --tags 0.550_0.070` evaluates the CVs (cnn, lgcs,
-   lgcs_open, fk) on every seed and trajectory frame.
+   fk) on every seed and trajectory frame.
 3. `python scripts/run_msm.py --tags 0.550_0.070` builds the MSMs and prints rates
    relative to brute force.
 4. `python scripts/figures/<name>.py` draws a paper figure into `results/figures/`.

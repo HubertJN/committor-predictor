@@ -20,8 +20,6 @@ CVs
 ---
 cnn        predicted committor of the CNN for this condition
 lgcs       largest geometric cluster, periodic boundaries (as GASP)
-lgcs_open  largest geometric cluster, open boundaries (as the original MSM
-           scripts computed for trajectory end frames)
 fk         mean largest FK cluster, FK_DRAWS draws (open boundaries)
 
 FK values are seeded by a global frame index so they never depend on how the
@@ -36,7 +34,7 @@ import numpy as np
 from committor import clusters, conditions, paths, trajectories
 from committor import model as modellib
 
-CVS = ("cnn", "lgcs", "lgcs_open", "fk")
+CVS = ("cnn", "lgcs", "fk")
 FK_SEED_OFFSET = 10**9
 FK_BASIN_OFFSET = 2 * 10**9
 
@@ -46,9 +44,7 @@ def _evaluate(cv, grids, beta, h, fk_indices, net, workers):
     if cv == "cnn":
         return modellib.predict(net, grids)
     if cv == "lgcs":
-        return clusters.lgcs(grids, periodic=True)
-    if cv == "lgcs_open":
-        return clusters.lgcs(grids, periodic=False)
+        return clusters.lgcs(grids)
     if cv == "fk":
         return clusters.fk_parallel(grids, beta, h, indices=fk_indices, workers=workers)
     raise ValueError(f"unknown CV {cv!r}; expected one of {CVS}")

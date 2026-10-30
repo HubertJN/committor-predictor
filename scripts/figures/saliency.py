@@ -3,7 +3,7 @@
 Both configurations come from the LGCS-worst condition (0.511, 0.058) of
 committor_scatter: (a) the best LGCS prediction with target in [0.2, 0.8] and
 (b) the worst LGCS prediction. Each grid is rolled to put the centre of mass
-of its largest up cluster (open boundaries) at the centre. Up spins are drawn
+of its largest up cluster (periodic boundaries) at the centre. Up spins are drawn
 as crosses; the red overlay is |d p_B / d spin| normalised to sum 1, transparent
 below 1.25 times the uniform value and rising linearly in opacity from 0.1 to 1
 above it.
@@ -62,14 +62,30 @@ def interval(y_true, y_pred, i):
 
 
 def centre_largest_cluster(grid):
-    """Roll grid so the largest up cluster (open boundaries) is at the centre."""
-    labelled, n = label(grid > 0)
+    """Roll grid so the largest up cluster (periodic boundaries) is at the centre."""
+    up = grid > 0
+    labelled, n = label(up)
     if n == 0:
         return grid
-    largest = np.argmax(np.bincount(labelled.ravel())[1:]) + 1
-    cy, cx = np.argwhere(labelled == largest).mean(axis=0)
+    # join clusters that touch across the periodic edges
+    parent = np.arange(n + 1)
+
+    def find(x):
+        while parent[x] != x:
+            x = parent[x]
+        return x
+
+    for a, b in ((labelled[0], labelled[-1]), (labelled[:, 0], labelled[:, -1])):
+        for i, j in zip(a, b):
+            if i and j:
+                parent[find(i)] = find(j)
+    merged = np.array([find(x) for x in range(n + 1)])[labelled]
+    largest = np.argmax(np.bincount(merged[up]))
     L = grid.shape[0]
-    return np.roll(grid, (int(L // 2 - cy), int(L // 2 - cx)), axis=(0, 1))
+    # centre of mass on the torus: circular mean of each coordinate
+    centre = [L / (2 * np.pi) * np.angle(np.mean(np.exp(2j * np.pi * c / L))) % L
+              for c in np.nonzero(merged == largest)]
+    return np.roll(grid, (int(L // 2 - centre[0]), int(L // 2 - centre[1])), axis=(0, 1))
 
 
 def saliency(net, grid):
