@@ -9,8 +9,8 @@ Brute-force rates are refitted from the GASP nucleation files with
 committor.brute_force.
 
 Points are coloured by beta; the dotted boxes group the conditions by regime
-(A fast, B intermediate, C slow: the regime column of config/conditions.csv)
-and the solid box marks a highlighted condition. The published figure has no FK
+(A fast, B intermediate, C slow: the regime column of config/conditions.csv).
+The published figure has no FK
 points; --fk adds them as triangles. --source new plots instead the rates of
 the regenerated trajectories (results/msm, written by scripts/run_msm.py).
 
@@ -52,7 +52,6 @@ CV_STYLES = {
 REGIMES = conditions.REGIMES
 REGIME_BOXES = {"fast": ("A", "tab:red"), "intermediate": ("B", "tab:green"),
                 "slow": ("C", "tab:blue")}
-HIGHLIGHT = "0.511_0.028"
 
 
 # ---------------------------------------------------------------- rates
@@ -215,7 +214,7 @@ def data_box(ax, xs, ys):
     return Bbox(ax.transData.transform([(min(xs), min(ys)), (max(xs), max(ys))]))
 
 
-def plot(rows, cvs, figsize=(12.0, 4.25), boxes=True, highlight=HIGHLIGHT):
+def plot(rows, cvs, figsize=(12.0, 4.25), boxes=True):
     """Rates against beta, one colour per beta.
 
     Parameters
@@ -225,9 +224,7 @@ def plot(rows, cvs, figsize=(12.0, 4.25), boxes=True, highlight=HIGHLIGHT):
     cvs : list of str
         MSM CVs to show.
     boxes : bool
-        Draw the regime boxes A, B, C and the box around `highlight`.
-    highlight : str or None
-        Tag of the condition to box.
+        Draw the regime boxes A, B, C.
     """
     brute = [r for r in rows if r["cv"] == "brute"]
     shown = [r for r in rows if r["cv"] == "brute" or r["cv"] in cvs]
@@ -264,8 +261,8 @@ def plot(rows, cvs, figsize=(12.0, 4.25), boxes=True, highlight=HIGHLIGHT):
     fig.canvas.draw()
 
     order = sorted(brute, key=lambda r: (r["h"], r["beta"]))
-    labels = label_points(ax, [(r["beta"], r["rate"], f"h={r['h']:.3f}", colors[r["beta"]])
-                               for r in order])
+    label_points(ax, [(r["beta"], r["rate"], f"h={r['h']:.3f}", colors[r["beta"]])
+                      for r in order])
     if not boxes:
         return fig
 
@@ -281,12 +278,6 @@ def plot(rows, cvs, figsize=(12.0, 4.25), boxes=True, highlight=HIGHLIGHT):
         y_mid = ax.transAxes.inverted().transform(box.get_points()).mean(axis=0)[1]
         ax.text(1.01, y_mid, letter, transform=ax.transAxes, color=color, ha="left",
                 va="center", fontsize=FONT_SIZE)
-    if highlight:
-        members = [r for r in boxed if r["tag"] == highlight]
-        label = labels[next(i for i, r in enumerate(order) if r["tag"] == highlight)]
-        box = Bbox.union([data_box(ax, [r["beta"] for r in members], [r["rate"] for r in members]),
-                          label.get_window_extent(fig.canvas.get_renderer())])
-        draw_box(ax, box, pad=(0.008, 0.035), edgecolor="black", linewidth=1.5)
     return fig
 
 
@@ -294,7 +285,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--fk", action="store_true", help="also plot the FK MSM rates")
-    p.add_argument("--no-boxes", action="store_true", help="omit the regime and highlight boxes")
+    p.add_argument("--no-boxes", action="store_true", help="omit the regime boxes")
     p.add_argument("--source", choices=("published", "new"), default="published",
                    help="published: stored count matrices; new: results/msm from run_msm.py")
     p.add_argument("--counts-dir", type=Path, default=COUNTS_DIR)
