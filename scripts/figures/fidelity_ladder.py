@@ -4,8 +4,9 @@ Referee B asked for a ladder of coordinates spanning a range of committor
 fidelity, plotted against the resulting rate error. The rungs are FK, LGCS and
 the learned committor. Fidelity is the residual committor scatter
 sqrt(E Var[p_B | q]) (column rms_resid_{cv}) from the conditional-committor
-fidelity summary CSV (--fidelity-csv; by default the September draft, written
-by legacy/revision_conditional_committor.py; the CSV may name LGCS lgcs or lcs).
+fidelity summary CSV (--fidelity-csv; by default fidelity_summary.csv written by
+scripts/figures/conditional_committor.py into the figure directory; the CSV may
+name LGCS lgcs or lcs).
 The rate error is |ln(J_MSM / J_BF)| at the lag of the rate table (see
 scripts/tables/rate_table.py; --source published or new), computed here without
 the bootstrap.
@@ -38,8 +39,7 @@ from rate_table import collect  # noqa: E402
 from committor import conditions, paths  # noqa: E402
 
 FONT_SIZE = 13
-FIDELITY_CSV = (paths.GASP_DATA.parent / "committor-predictor" / "figures"
-                / "revision_fidelity_summary.csv")
+FIDELITY_CSV = paths.figure_dir() / "fidelity_summary.csv"
 EXCLUDE = ["0.511_0.028"]
 CVS = ("fk", "lgcs", "cnn")  # plotting order
 COLORS = {"cnn": "#1F77B4", "lgcs": "#2CA02C", "fk": "#9467BD"}
