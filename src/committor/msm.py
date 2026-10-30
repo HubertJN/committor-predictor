@@ -8,6 +8,9 @@ edges = linspace(q_A, q_B, n_bins + 1):
     states 1..n_bins   q_A <= q <= q_B (np.digitize(q, edges))
     state n_bins + 1   q > q_B or q == q_B (stable basin B)
 
+Interior states that no seed starts in are merged with a neighbour
+(merge_empty_states), so every row of C is populated.
+
 Counts
 ------
 C[i, j] at lag m counts trajectories that start in state i and are in state j
@@ -66,6 +69,36 @@ def parent_basin_bound(basin_values, floor=None):
 
 def state_edges(q_A, q_B, n_bins):
     return np.linspace(q_A, q_B, n_bins + 1)
+
+
+def merge_empty_states(seed_values, edges):
+    """Remove interior edges until every interior state holds at least one seed.
+
+    A state no trajectory starts in has an empty row of C, and the transition
+    matrix is then not stochastic. Each such state is merged with the state
+    above it (by dropping its upper edge), or with the state below if it is
+    the last interior state. q_A and q_B are never moved, so with no empty
+    states the edges are returned unchanged.
+
+    Parameters
+    ----------
+    seed_values : numpy.ndarray, shape (n_seeds,)
+    edges : numpy.ndarray
+        From state_edges.
+
+    Returns
+    -------
+    numpy.ndarray, a subset of edges with the same first and last entries.
+    """
+    edges = np.asarray(edges, dtype=float)
+    while len(edges) > 2:
+        occupied = np.bincount(assign_states(seed_values, edges), minlength=len(edges) + 1)
+        empty = np.flatnonzero(occupied[1:len(edges)] == 0) + 1
+        if empty.size == 0:
+            break
+        i = empty[0]
+        edges = np.delete(edges, i if i < len(edges) - 1 else i - 1)
+    return edges
 
 
 def assign_states(values, edges):

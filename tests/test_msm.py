@@ -41,3 +41,19 @@ def test_analyse_reproduces_stored_analysis(cv, threshold):
     assert r["rate"][i] == pytest.approx(float(stored["nucleation_rate"]), rel=1e-12)
     assert r["rate_low"][i] == pytest.approx(float(stored["nucleation_rate_ci_low"]), rel=1e-12)
     assert r["rate_high"][i] == pytest.approx(float(stored["nucleation_rate_ci_high"]), rel=1e-12)
+
+
+def test_merge_empty_states():
+    """Empty interior states merge with a neighbour; q_A, q_B and occupied edges stay."""
+    edges = msm.state_edges(0.0, 1.0, 5)  # interior states span 0.2-wide bins
+    full = np.array([0.1, 0.3, 0.5, 0.7, 0.9])
+    assert np.array_equal(msm.merge_empty_states(full, edges), edges)
+
+    middle_empty = np.array([0.1, 0.3, 0.7, 0.9])  # state 3, [0.4, 0.6), empty
+    assert np.allclose(msm.merge_empty_states(middle_empty, edges), [0.0, 0.2, 0.4, 0.8, 1.0])
+
+    last_empty = np.array([0.1, 0.3, 0.5, 0.7])  # last interior state, [0.8, 1.0), empty
+    merged = msm.merge_empty_states(last_empty, edges)
+    assert np.allclose(merged, [0.0, 0.2, 0.4, 0.6, 1.0])
+    C = msm.counts_from_values(last_empty, np.tile(last_empty[:, None, None], (1, 2, 1)), [8], merged)
+    assert np.all(C[8][1:-1].sum(axis=1) > 0)

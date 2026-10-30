@@ -46,6 +46,7 @@ def counts(condition, cv):
     basin = data["basin"][:, :, lags.index(msm.BASIN_LAG)].ravel()
     q_A, q_B = state_bounds(condition, cv, basin)
     edges = msm.state_edges(q_A, q_B, N_BINS.get(cv, msm.CLUSTER_BINS))
+    edges = msm.merge_empty_states(data["seeds"], edges)
     return msm.counts_from_values(data["seeds"], data["frames"], lags, edges), q_A, q_B
 
 
