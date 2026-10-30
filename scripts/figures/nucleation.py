@@ -8,8 +8,7 @@ in increasing order, which reproduces the stored msm_analysis_*.npz intervals.
 Brute-force rates are refitted from the GASP nucleation files with
 committor.brute_force.
 
-Points are coloured by beta; the dotted boxes group the conditions by regime
-(A fast, B intermediate, C slow: the regime column of config/conditions.csv).
+Points are coloured by beta and labelled with h.
 The published figure has no FK
 points; --fk adds them as triangles. --source new plots instead the rates of
 the regenerated trajectories (results/msm, written by scripts/run_msm.py).
@@ -32,8 +31,6 @@ import matplotlib.colors as mcolors
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.lines import Line2D
-from matplotlib.patches import FancyBboxPatch
-from matplotlib.transforms import Bbox
 
 from committor import brute_force, conditions, msm, paths
 
@@ -50,8 +47,6 @@ CV_STYLES = {
     "fk": {"label": "FK", "marker": "^", "lightness": 1.0},
 }
 REGIMES = conditions.REGIMES
-REGIME_BOXES = {"fast": ("A", "tab:red"), "intermediate": ("B", "tab:green"),
-                "slow": ("C", "tab:blue")}
 
 
 # ---------------------------------------------------------------- rates
@@ -199,22 +194,7 @@ def label_points(ax, points):
     return labels
 
 
-def draw_box(ax, display_box, pad, **kwargs):
-    """Rounded box around a display-space Bbox, padded by `pad` (axes fractions)."""
-    (x0, y0), (x1, y1) = ax.transAxes.inverted().transform(display_box.get_points())
-    box = FancyBboxPatch((x0 - pad[0], y0 - pad[1]), x1 - x0 + 2 * pad[0], y1 - y0 + 2 * pad[1],
-                         boxstyle="round,pad=0,rounding_size=0.015", transform=ax.transAxes,
-                         fill=False, clip_on=False, **kwargs)
-    ax.add_patch(box)
-    return box
-
-
-def data_box(ax, xs, ys):
-    """Display-space Bbox spanning the data points (xs, ys)."""
-    return Bbox(ax.transData.transform([(min(xs), min(ys)), (max(xs), max(ys))]))
-
-
-def plot(rows, cvs, figsize=(12.0, 4.25), boxes=True):
+def plot(rows, cvs, figsize=(12.0, 4.25)):
     """Rates against beta, one colour per beta.
 
     Parameters
@@ -223,8 +203,6 @@ def plot(rows, cvs, figsize=(12.0, 4.25), boxes=True):
         From collect_rates.
     cvs : list of str
         MSM CVs to show.
-    boxes : bool
-        Draw the regime boxes A, B, C.
     """
     brute = [r for r in rows if r["cv"] == "brute"]
     shown = [r for r in rows if r["cv"] == "brute" or r["cv"] in cvs]
@@ -263,21 +241,6 @@ def plot(rows, cvs, figsize=(12.0, 4.25), boxes=True):
     order = sorted(brute, key=lambda r: (r["h"], r["beta"]))
     label_points(ax, [(r["beta"], r["rate"], f"h={r['h']:.3f}", colors[r["beta"]])
                       for r in order])
-    if not boxes:
-        return fig
-
-    # boxes span the published series only, so FK outliers do not stretch them
-    boxed = [r for r in shown if r["cv"] in ("brute", "cnn", "lgcs")]
-    regime = regimes(brute)
-    for name in REGIMES:
-        members = [r for r in boxed if regime[r["tag"]] == name]
-        letter, color = REGIME_BOXES[name]
-        box = data_box(ax, [b + d for b in betas for d in (-0.0025, 0.0025)],
-                       [r["rate"] for r in members])
-        draw_box(ax, box, pad=(0.0, 0.06), edgecolor=color, linestyle=":", linewidth=1.5)
-        y_mid = ax.transAxes.inverted().transform(box.get_points()).mean(axis=0)[1]
-        ax.text(1.01, y_mid, letter, transform=ax.transAxes, color=color, ha="left",
-                va="center", fontsize=FONT_SIZE)
     return fig
 
 
@@ -285,7 +248,6 @@ def main():
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--fk", action="store_true", help="also plot the FK MSM rates")
-    p.add_argument("--no-boxes", action="store_true", help="omit the regime boxes")
     p.add_argument("--source", choices=("published", "new"), default="published",
                    help="published: stored count matrices; new: results/msm from run_msm.py")
     p.add_argument("--counts-dir", type=Path, default=COUNTS_DIR)
@@ -300,7 +262,7 @@ def main():
     cvs = ["cnn", "lgcs"] + (["fk"] if args.fk else [])
     rows = collect_rates(cvs, args.counts_dir, args.n_bootstrap, args.processes, args.source)
     print_rates(rows)
-    fig = plot(rows, cvs, boxes=not args.no_boxes)
+    fig = plot(rows, cvs)
     suffix = ("_fk" if args.fk else "") + ("_new" if args.source == "new" else "")
     out = args.out_dir / f"nucleation{suffix}.svg"
     fig.savefig(out, bbox_inches="tight")
