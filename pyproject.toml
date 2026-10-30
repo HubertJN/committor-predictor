@@ -21,16 +21,11 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
-    "pytest",
     "ruff",
 ]
 
 [tool.setuptools.packages.find]
 where = ["src"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = ["src", "tests"]
 
 [tool.ruff]
 line-length = 100

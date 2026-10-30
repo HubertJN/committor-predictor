@@ -10,8 +10,10 @@ them from a checkout where those exist.
 | `markov.py`, `markov_deeptime.py`       | `committor.msm`, `committor.analysis`, `scripts/run_msm.py` |
 | `brute_nucleation.py`                   | `committor.brute_force`                       |
 | `utils/clusters.py`                     | `committor.clusters`                          |
-| `utils/architecture.py`                 | `committor.model`                             |
-| `utils/dataset.py`                      | `committor.training_data`                     |
+| `utils/architecture.py`                 | `committor.model`, `committor.training` (CNN only; GNN and MLP dropped) |
+| `utils/dataset.py`                      | `committor.training_data`, `committor.training` |
+| `main.py`, `config.yaml`                | `scripts/train.py`                            |
+| `parameter_search.py`                   | `scripts/parameter_search.py`                 |
 | `h_beta_dn_up.csv`, `h_beta_fk_qab.csv` | `config/conditions.csv`                       |
 | `plot_nucleation_rates.py`              | `scripts/figures/nucleation.py`               |
 | `plot_supplemental_rate_differences.py` | `scripts/figures/rate_differences.py`         |
@@ -21,4 +23,5 @@ them from a checkout where those exist.
 | `cluster_check.py`                      | `scripts/figures/cluster_check.py`            |
 | `parameter_plot.py`                     | `scripts/figures/parameter_search.py`         |
 
-Not yet ported: `revision_*.py`, training (`main.py`, `parameter_search.py`).
+The `revision_*.py` scripts are ported to `scripts/figures/`, `scripts/tables/` and
+`scripts/fk_basin_bounds.py`.

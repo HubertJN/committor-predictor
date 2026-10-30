@@ -64,10 +64,11 @@ def read_grids(path, indices=None):
     return gridlib.unpack(packed, L)
 
 
-# ------------------------------------------------- the CNN train/test split
+# ------------------------------------------- the CNN train/validation/test split
 
 SPLIT_BINS = 10
 SPLIT_MAX = 10000
+VALID_FRACTION = 0.2
 TEST_FRACTION = 0.2
 SPLIT_SEED = 42
 
@@ -95,9 +96,22 @@ def uniform_subset(pb, n_bins=SPLIT_BINS, max_total=SPLIT_MAX, seed=SPLIT_SEED):
     return np.sort(np.concatenate(picked))
 
 
-def test_positions(n, test_fraction=TEST_FRACTION, seed=SPLIT_SEED):
-    """Positions within a subset of size n of its test set (as sklearn train_test_split)."""
-    return np.random.RandomState(seed).permutation(n)[: math.ceil(test_fraction * n)]
+def split(n, valid_fraction=VALID_FRACTION, test_fraction=TEST_FRACTION, seed=SPLIT_SEED):
+    """Train, validation and test positions within a subset of size n.
+
+    The same positions as two calls of sklearn's train_test_split with
+    random_state=seed: test first, then validation out of the rest.
+
+    Returns
+    -------
+    train, valid, test : numpy.ndarray of int
+    """
+    perm = np.random.RandomState(seed).permutation(n)
+    n_test = math.ceil(test_fraction * n)
+    test, rest = perm[:n_test], perm[n_test:]
+    perm = np.random.RandomState(seed).permutation(rest.size)
+    n_valid = math.ceil(valid_fraction / (1 - test_fraction) * rest.size)
+    return rest[perm[n_valid:]], rest[perm[:n_valid]], test
 
 
 def load_test_set(path):
@@ -111,7 +125,7 @@ def load_test_set(path):
     """
     attrs = read_attrs(path)
     subset = uniform_subset(attrs["pb"])
-    pos = test_positions(subset.size)
+    pos = split(subset.size)[2]
     rows = subset[pos]
     return {
         "grids": read_grids(path, rows),

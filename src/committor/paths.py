@@ -1,17 +1,17 @@
 """Where inputs and outputs live.
 
 Inputs come from GASP and are never written to:
-    {gasp_data}/gridstates_training_{tag}.hdf5   labelled training configurations
+    {training_data}/gridstates_training_{tag}.hdf5   labelled training configurations
     {gasp_data}/trajectories/trajectories_{tag}.hdf5   MSM trajectories
     {gasp_data}/nucleation/nucleation_{tag}.npz  brute-force nucleated fractions
-and trained models from this repo:
+Trained models (scripts/train.py) live in
     {models}/cnn_ch64_cn3_fc2_{tag}.pth
+and every other output goes under {results}: database/, msm/, figures/, tables/.
 
-Outputs of this repo go under {results}: database/, msm/ and figures/.
-
-The roots default to the layout of a GPU_2DIsing checkout with this repo
-inside it, and can be overridden with the environment variables
-COMMITTOR_GASP_DATA, COMMITTOR_MODELS and COMMITTOR_RESULTS.
+{training_data} defaults to data/training in this repo, {gasp_data} to the data
+directory of a GPU_2DIsing checkout next to it. The roots can be overridden with
+COMMITTOR_TRAINING_DATA, COMMITTOR_GASP_DATA, COMMITTOR_MODELS and
+COMMITTOR_RESULTS.
 """
 
 import os
@@ -19,13 +19,14 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 
+TRAINING_DATA = Path(os.environ.get("COMMITTOR_TRAINING_DATA", REPO / "data" / "training"))
 GASP_DATA = Path(os.environ.get("COMMITTOR_GASP_DATA", REPO.parent / "GPU_2DIsing" / "data"))
 MODELS = Path(os.environ.get("COMMITTOR_MODELS", REPO / "models"))
 RESULTS = Path(os.environ.get("COMMITTOR_RESULTS", REPO / "results"))
 
 
 def training_file(tag):
-    return GASP_DATA / f"gridstates_training_{tag}.hdf5"
+    return TRAINING_DATA / f"gridstates_training_{tag}.hdf5"
 
 
 def trajectory_file(tag):
