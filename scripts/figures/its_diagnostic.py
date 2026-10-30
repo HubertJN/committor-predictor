@@ -7,8 +7,8 @@ is the lag chosen by committor.msm.select_lag with --plateau-threshold.
 The count matrices are read from npz files with one C_m{lag} entry per lag.
 --source legacy (default) uses the matrices of the original analysis, which
 give the published figure; --source package uses those written by
-committor.analysis.run (results/msm/counts_{tag}_{cv}.npz), which come from
-the regenerated trajectories and differ from the published ones.
+committor.analysis.run (results/msm/counts_{tag}_{cv}.npz, periodic LGCS), which
+come from the regenerated trajectories, and writes its_diagnostic_new.svg.
 
 The circled lag is the selection at the canonical threshold 0.1
 (msm.PLATEAU_THRESHOLD), which is the lag of the published CNN rate. The
@@ -34,7 +34,7 @@ LEGACY_DATA = paths.GASP_DATA.parent / "committor-predictor" / "data"
 # (title, legacy file name, package CV name) of each panel
 PANELS = [
     (r"$p_B$-NN", "cnn", "cnn"),
-    ("LGCS", "lcs", "lgcs_legacy"),
+    ("LGCS", "lcs", "lgcs"),
 ]
 
 
@@ -88,7 +88,7 @@ def main():
     axes[0].legend(frameon=False, fontsize="small", loc="lower right")
     axes[1].legend(frameon=False, fontsize="small", loc="upper left")
     fig.tight_layout()
-    out = args.out_dir / "its_diagnostic.svg"
+    out = args.out_dir / ("its_diagnostic.svg" if args.source == "legacy" else "its_diagnostic_new.svg")
     fig.savefig(out, bbox_inches="tight")
     plt.close(fig)
     print(out)

@@ -88,6 +88,8 @@ def main():
     p.add_argument("--exclude", nargs="*", default=EXCLUDE, metavar="TAG",
                    help="conditions to leave out (default: %(default)s)")
     p.add_argument("--fk", action="store_true", help="also plot the FK MSM rates")
+    p.add_argument("--source", choices=("published", "new"), default="published",
+                   help="published: stored count matrices; new: results/msm from run_msm.py")
     p.add_argument("--counts-dir", type=Path, default=COUNTS_DIR)
     p.add_argument("--n-bootstrap", type=int, default=N_BOOTSTRAP)
     p.add_argument("--processes", type=int, default=None)
@@ -98,11 +100,13 @@ def main():
                          "ytick.labelsize": FONT_SIZE * 0.9, "svg.fonttype": "none"})
 
     cvs = ["cnn", "lgcs"] + (["fk"] if args.fk else [])
-    rows = [r for r in collect_rates(cvs, args.counts_dir, args.n_bootstrap, args.processes)
+    rows = [r for r in collect_rates(cvs, args.counts_dir, args.n_bootstrap, args.processes,
+                                     args.source)
             if r["tag"] not in args.exclude]
     print_rates(rows)
     fig = plot(rows, cvs)
-    out = args.out_dir / ("rate_differences_fk.svg" if args.fk else "rate_differences.svg")
+    suffix = ("_fk" if args.fk else "") + ("_new" if args.source == "new" else "")
+    out = args.out_dir / f"rate_differences{suffix}.svg"
     fig.savefig(out, bbox_inches="tight")
     plt.close(fig)
     print(out)

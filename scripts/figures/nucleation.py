@@ -11,11 +11,13 @@ committor.brute_force.
 Points are coloured by beta; the dotted boxes group the conditions by regime
 (A fast, B intermediate, C slow: the regime column of config/conditions.csv)
 and the solid box marks a highlighted condition. The published figure has no FK
-points; --fk adds them as triangles.
+points; --fk adds them as triangles. --source new plots instead the rates of
+the regenerated trajectories (results/msm, written by scripts/run_msm.py).
 
 Example:
     python scripts/figures/nucleation.py
     python scripts/figures/nucleation.py --fk
+    python scripts/figures/nucleation.py --fk --source new
 """
 
 import argparse
@@ -106,16 +108,32 @@ def brute_force_rate(condition):
                 L=d["L"])
 
 
-def collect_rates(cvs, counts_dir=COUNTS_DIR, n_bootstrap=N_BOOTSTRAP, processes=None):
+def new_rate(condition, cv):
+    """MSM rate at the selected lag from results/msm (scripts/run_msm.py on the new data)."""
+    with np.load(paths.msm_file(condition.tag, cv), allow_pickle=True) as r:
+        lag = int(r["selected_lag"])
+        i = list(r["lags"]).index(lag)
+        return dict(beta=condition.beta, h=condition.h, tag=condition.tag, cv=cv, lag=lag,
+                    rate=float(r["rate"][i]), low=float(r["rate_low"][i]),
+                    high=float(r["rate_high"][i]))
+
+
+def collect_rates(cvs, counts_dir=COUNTS_DIR, n_bootstrap=N_BOOTSTRAP, processes=None,
+                  source="published"):
     """Brute-force and MSM rates of every condition.
+
+    source is "published" (stored count matrices at the published lags) or
+    "new" (the selected-lag results of scripts/run_msm.py in results/msm).
 
     Returns
     -------
     list of dict with beta, h, tag, cv ('brute' or a CV name), lag, rate, low,
     high (and se for brute force), ordered by condition then CV.
     """
-    lags = published_lags()
     brute = [brute_force_rate(c) for c in conditions.load_conditions()]
+    if source == "new":
+        return brute + [new_rate(c, cv) for c in conditions.load_conditions() for cv in cvs]
+    lags = published_lags()
     jobs = [(c, cv, lags[c.tag][cv], int(b["L"]), counts_dir, n_bootstrap)
             for c, b in zip(conditions.load_conditions(), brute) for cv in cvs]
     with Pool(processes or min(6, os.cpu_count())) as pool:
@@ -277,6 +295,8 @@ def main():
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--fk", action="store_true", help="also plot the FK MSM rates")
     p.add_argument("--no-boxes", action="store_true", help="omit the regime and highlight boxes")
+    p.add_argument("--source", choices=("published", "new"), default="published",
+                   help="published: stored count matrices; new: results/msm from run_msm.py")
     p.add_argument("--counts-dir", type=Path, default=COUNTS_DIR)
     p.add_argument("--n-bootstrap", type=int, default=N_BOOTSTRAP)
     p.add_argument("--processes", type=int, default=None)
@@ -287,10 +307,11 @@ def main():
                          "ytick.labelsize": FONT_SIZE * 0.9, "svg.fonttype": "none"})
 
     cvs = ["cnn", "lgcs"] + (["fk"] if args.fk else [])
-    rows = collect_rates(cvs, args.counts_dir, args.n_bootstrap, args.processes)
+    rows = collect_rates(cvs, args.counts_dir, args.n_bootstrap, args.processes, args.source)
     print_rates(rows)
     fig = plot(rows, cvs, boxes=not args.no_boxes)
-    out = args.out_dir / ("nucleation_fk.svg" if args.fk else "nucleation.svg")
+    suffix = ("_fk" if args.fk else "") + ("_new" if args.source == "new" else "")
+    out = args.out_dir / f"nucleation{suffix}.svg"
     fig.savefig(out, bbox_inches="tight")
     plt.close(fig)
     print(out)
