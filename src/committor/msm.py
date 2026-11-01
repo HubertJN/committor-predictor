@@ -20,8 +20,11 @@ Rate
 ----
 For each lag the first n states are lumped into A, choosing the smallest n
 whose lumped self-retention exceeds 0.5. The row-normalised transition matrix
-gives the mean first passage time from A to the last state, and the rate per
-site is 1 / (MFPT * L^2). Its confidence interval comes from resampling each
+gives the mean first passage time from A to the last state, with the last state
+as absorbing target (its own row does not enter), and the rate per site is
+1 / (MFPT * L^2). The MFPT is deeptime's solve for the MFPT of every state, not
+MarkovStateModel.mfpt, which weights the origin by the stationary distribution
+and so returns NaN once the last state traps all of it. Its confidence interval comes from resampling each
 row of C from a multinomial with that row's total and frequencies.
 
 Lag selection
@@ -30,8 +33,6 @@ The selected lag is the smallest lag inside a plateau of the slowest implied
 timescale (relative spread over three consecutive lags <= PLATEAU_THRESHOLD,
 0.1). If there is
 none, it is the lag with the smallest Chapman-Kolmogorov error ||T(m)^2 - T(2m)||.
-Lags whose stationary distribution has pi[-1] > 0.999 or pi[0] < 1e-4 are
-never selected.
 
 0.1 is the canonical threshold. The published CNN and LGCS rates (April 2026)
 used it, except (0.576, 0.073), which was rerun with 0.2; the published FK rates
@@ -40,6 +41,7 @@ used 0.2. The lags actually published are listed in config/published_lags.csv.
 
 import numpy as np
 from deeptime.markov.msm import MarkovStateModel
+from deeptime.markov.tools.analysis import mfpt
 
 CNN_BINS = 40
 CLUSTER_BINS = 20
@@ -195,8 +197,7 @@ def lump_parent_basin(C, threshold=RETENTION_THRESHOLD):
 
 def rate_from_transition_matrix(T, lag, L):
     """Rate per site: 1 / (MFPT from the first to the last state) / L^2."""
-    msm = MarkovStateModel(transition_matrix=T, lagtime=lag, reversible=False)
-    return 1.0 / msm.mfpt(0, T.shape[0] - 1) / (L * L)
+    return 1.0 / mfpt(T, target=[T.shape[0] - 1], tau=lag)[0] / (L * L)
 
 
 def rate_interval(C, lag, L, rng, n_samples=1000, confidence=0.95):
@@ -230,27 +231,20 @@ def plateau_score(slowest_its):
     return float((its.max() - its.min()) / max(float(np.mean(np.abs(its))), 1e-300))
 
 
-def select_lag(lags, plateau, ck_error, pi_first, pi_last, threshold=PLATEAU_THRESHOLD):
+def select_lag(lags, plateau, ck_error, threshold=PLATEAU_THRESHOLD):
     """Pick a lag as described in the module docstring.
 
     Parameters
     ----------
     lags : sequence of int, increasing
-    plateau, ck_error, pi_first, pi_last : dict of lag -> float
+    plateau, ck_error : dict of lag -> float
 
     Returns
     -------
     lag : int
     has_plateau : bool
     """
-    scores = []
-    for lag in lags:
-        rejected = pi_last[lag] > 0.999 or pi_first[lag] < 1e-4
-        scores.append((
-            np.inf if rejected else plateau[lag],
-            np.inf if rejected else ck_error[lag],
-            lag,
-        ))
+    scores = [(plateau[lag], ck_error[lag], lag) for lag in lags]
     in_plateau = [s for s in scores if s[0] <= threshold]
     if in_plateau:
         return int(min(in_plateau, key=lambda s: (s[2], s[0], s[1]))[2]), True
@@ -308,7 +302,7 @@ def analyse(counts, L, rng, n_bootstrap=1000, plateau_threshold=PLATEAU_THRESHOL
         high.append(hi)
 
     selected, has_plateau = select_lag(
-        lags, plateau, ck_error, pi_first, pi_last, threshold=plateau_threshold
+        lags, plateau, ck_error, threshold=plateau_threshold
     )
     return {
         "lags": np.asarray(lags),
