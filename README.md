@@ -22,7 +22,7 @@ pip install -e ".[dev]"
     holds the uniform-in-p_B subset and the 60/20/20 train/validation/test split)
   - `model` - the CNN committor and its predictions
   - `training` - CNN training: symmetry augmentation, AdamW + SmoothL1, best-validation checkpoint
-  - `clusters` - LGCS (periodic boundaries) and FK cluster sizes
+  - `clusters` - LGCS and FK cluster sizes (both periodic boundaries)
   - `database` - every CV evaluated on every stored configuration, one HDF5 file per condition
   - `msm` - states, count matrices, lag selection, rates and bootstrap intervals
   - `analysis` - from the database to MSM rates for one condition and CV

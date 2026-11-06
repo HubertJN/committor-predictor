@@ -2,9 +2,9 @@
 
 Conventions
 -----------
-- Clusters are of up (+1) spins with nearest-neighbour bonds. lgcs() uses
-  periodic boundaries, as GASP does for the LGCS column of the training attrs.
-  FK clusters use open boundaries, as in the original scripts.
+- Clusters are of up (+1) spins with nearest-neighbour bonds and periodic
+  boundaries, as GASP does for the LGCS column of the training attrs. (The
+  original scripts used open boundaries for FK.)
 - FK clusters keep each up-up bond with probability 1 - exp(-2 beta). The value
   of a frame is the mean largest cluster over n_draws bond draws. Each draw is
   seeded from (seed, beta, h, frame index, draw index), so a frame's value does
@@ -110,9 +110,10 @@ def _draw_seed(seed, beta, h, index, draw):
 
 
 def fk_single_draw(grid, beta, seed):
-    """Largest FK cluster of up spins in one grid for one bond draw.
+    """Largest FK cluster of up spins in one grid for one bond draw, periodic boundaries.
 
-    Vertical bonds are drawn before horizontal ones, each in row-major order;
+    Vertical bonds (x, y)-(x+1, y) are drawn before horizontal ones
+    (x, y)-(x, y+1), each in row-major order of (x, y) with indices taken mod L;
     the order fixes which random number goes to which bond.
     """
     up = grid > 0
@@ -125,13 +126,14 @@ def fk_single_draw(grid, beta, seed):
     node = -np.ones(up.shape, dtype=np.int64)
     node[up] = np.arange(n_up)
 
-    rows, cols = np.nonzero(up[:-1, :] & up[1:, :])
+    n_rows, n_cols = up.shape
+    rows, cols = np.nonzero(up & np.roll(up, -1, axis=0))
     keep_v = rng.random(rows.size) < p_bond
-    v_u, v_v = node[rows, cols], node[rows + 1, cols]
+    v_u, v_v = node[rows, cols], node[(rows + 1) % n_rows, cols]
 
-    rows, cols = np.nonzero(up[:, :-1] & up[:, 1:])
+    rows, cols = np.nonzero(up & np.roll(up, -1, axis=1))
     keep_h = rng.random(rows.size) < p_bond
-    h_u, h_v = node[rows, cols], node[rows, cols + 1]
+    h_u, h_v = node[rows, cols], node[rows, (cols + 1) % n_cols]
 
     return int(_largest_component(
         n_up, np.concatenate((v_u, h_u)), np.concatenate((v_v, h_v)),
@@ -140,7 +142,7 @@ def fk_single_draw(grid, beta, seed):
 
 
 def fk(grids, beta, h, indices=None, seed=FK_SEED, n_draws=FK_DRAWS):
-    """Mean largest FK cluster of up spins for each grid.
+    """Mean largest FK cluster of up spins for each grid, periodic boundaries.
 
     Parameters
     ----------

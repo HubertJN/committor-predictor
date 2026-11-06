@@ -20,7 +20,7 @@ CVs
 ---
 cnn        predicted committor of the CNN for this condition
 lgcs       largest geometric cluster, periodic boundaries (as GASP)
-fk         mean largest FK cluster, FK_DRAWS draws (open boundaries)
+fk         mean largest FK cluster, FK_DRAWS draws, periodic boundaries
 
 FK values are seeded by a global frame index so they never depend on how the
 work was split: frame [s, r, k] has index (s * replicas + r) * n_lags + k,
