@@ -32,7 +32,8 @@ box and Section S8 (percolation) go; the sigmoid mapping goes.
 
 - One commit per stage, after the stated check passes and the listed output has been looked at.
 - A stage does not start until the previous one is approved.
-- `ruff check` passes before each commit.
+- `ruff check` passes on every file a stage changes before its commit, and on the whole
+  repository from the end of stage 8 (the files not yet rewritten carry older lint errors).
 - Nothing is read from outside this directory except through the `data/` and `models/` symlinks.
 
 ## Stage 1: strip and set up
@@ -65,6 +66,9 @@ Symlinks (temporary, removed in stage 9):
 `config/conditions.csv`: columns `beta, h, regime, lgcs_qB` only. The other stable-basin
 bounds are derived (stage 6). `pyproject.toml`: add `pandas`, `pyarrow`; remove `pyyaml`,
 `scikit-learn`.
+
+The Python environment is `.venv/` in this directory (Python 3.11.5 from easybuild,
+`pip install -e ".[dev]"`), not in git.
 
 Check: the package imports; a one-off listing shows all 21 training, trajectory, nucleation
 and model files resolve.

@@ -4,7 +4,7 @@ One heatmap per channel count (8, 16, 32, 64) of RMSE against the number of
 residual CNN blocks and FC blocks, on a shared colour scale. The input is the
 table written by the hyperparameter search (one row per architecture:
 channels, cnn_layers, fc_layers, param_count, rmse, train_time_s), stored
-next to the models as parameter_search.csv. This script only plots it; the
+as config/parameter_search.csv. This script only plots it; the
 search itself is not rerun. --mark-best outlines the lowest RMSE of each
 panel and writes its value in it, as in the working plots (not in the paper).
 
@@ -22,7 +22,7 @@ from matplotlib.patches import Rectangle
 
 from committor import paths
 
-SEARCH_CSV = paths.MODELS / "parameter_search.csv"
+SEARCH_CSV = paths.parameter_search_file()
 
 
 def read_search(path):

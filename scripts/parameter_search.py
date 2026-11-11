@@ -4,7 +4,7 @@ The grid is channels in (8, 16, 32, 64) x CNN blocks 1..8 x FC blocks 1..8
 (256 architectures); --index picks one (default: SLURM_ARRAY_TASK_ID), so a
 SLURM array of 256 tasks covers the grid. Each task appends
 channels, cnn_layers, fc_layers, param_count, rmse, train_time_s
-to models/parameter_search.csv, which scripts/figures/parameter_search.py reads.
+to config/parameter_search.csv, which scripts/figures/parameter_search.py reads.
 
 Example:
     sbatch --array=0-255 ... python scripts/parameter_search.py --tag 0.550_0.070
@@ -41,10 +41,10 @@ def main():
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--tag", default="0.550_0.070")
-    p.add_argument("--index", type=int, default=int(os.environ.get("SLURM_ARRAY_TASK_ID", 0)))
+    p.add_argument("--index", type=int, default=int(os.environ.get("SLURM_ARRAY_TASK_ID", "0")))
     p.add_argument("--epochs", type=int, default=training.EPOCHS)
     p.add_argument("--device", default=None)
-    p.add_argument("--out", type=Path, default=paths.MODELS / "parameter_search.csv")
+    p.add_argument("--out", type=Path, default=paths.parameter_search_file())
     args = p.parse_args()
 
     channels, cnn_layers, fc_layers = GRID[args.index]

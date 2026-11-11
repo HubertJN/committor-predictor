@@ -1,13 +1,8 @@
-utils/__pycache__
-figures/*
-models/*
-data/*
-ising-generator/
-pytorch.sif
+data/
 models
 results/
+logs/
 *.egg-info/
 __pycache__/
 *.pyc
-results/
-logs/
+.venv/

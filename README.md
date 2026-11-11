@@ -27,25 +27,29 @@ pip install -e ".[dev]"
   - `msm` - states, count matrices, lag selection, rates and bootstrap intervals
   - `analysis` - from the database to MSM rates for one condition and CV
   - `brute_force` - maximum-likelihood rates from nucleation swarms
-  - `sigmoid` - the fitted map from cluster size to committor
   - `fidelity` - nonparametric committor statistics (eta^2, omega^2, residual scatter)
 - `scripts/` - programs you run: `train.py`, `parameter_search.py`, `build_database.py`,
   `run_msm.py`, `fk_basin_bounds.py`, `figures/*.py`, `tables/*.py`
-- `config/` - `conditions.csv`, and `published_lags.csv` (the lag of each published rate)
-- `data/training/` - the GASP training files (not in git)
-- `models/` - trained CNN weights and `parameter_search.csv` (not in git)
-- `legacy/` - the original scripts, kept for reference (see `legacy/README.md`)
+- `config/` - `conditions.csv`, and `parameter_search.csv` (the result of the architecture scan)
+- `models/` - trained CNN weights (not in git)
 
 ## Data locations
 
-Set with environment variables, defaulting to paths next to this repository:
+Inputs are read from `data/` (`COMMITTOR_DATA` overrides it) and are not in git:
 
-| variable              | default                  | contents                                          |
-|-----------------------|--------------------------|---------------------------------------------------|
-| `COMMITTOR_TRAINING_DATA` | `data/training`      | `gridstates_training_{tag}.hdf5` from GASP        |
-| `COMMITTOR_GASP_DATA` | `../GPU_2DIsing/data`    | `trajectories/`, `nucleation/`                    |
-| `COMMITTOR_MODELS`    | `models`                 | CNN weights                                       |
-| `COMMITTOR_RESULTS`   | `results`                | `database/`, `msm/`, `figures/`, `tables/`        |
+| path                              | contents                                       |
+|-----------------------------------|------------------------------------------------|
+| `data/training/`                  | `gridstates_training_{tag}.hdf5` from GASP     |
+| `data/trajectories/`              | `trajectories_{tag}.hdf5` from GASP            |
+| `data/nucleation/`                | `nucleation_{tag}.npz` from GASP               |
+| `data/transition_paths.npz`       | brute-force transition path times              |
+| `models/`                         | CNN weights                                    |
+
+Outputs go under `results/`.
+
+Temporary: `data/training`, `data/trajectories`, `data/nucleation`,
+`data/transition_paths.npz` and `models` are currently symlinks to other directories on this
+machine. They are to be replaced by the files themselves (PLAN.md, stage 9).
 
 ## Pipeline
 

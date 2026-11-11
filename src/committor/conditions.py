@@ -7,9 +7,10 @@ Conventions
 - Each condition belongs to a regime, by its field among the three studied at
   its beta: the highest h is fast, the middle intermediate and the lowest slow
   (labelled A, B and C in the figures).
-- The stable-basin bounds q_B for the cluster-size CVs live in
-  config/conditions.csv. The parent-basin bound q_A is not tabulated: it is
-  measured from the basin reference run (see committor.msm.parent_basin_bound).
+- The stable-basin bound q_B of the LGCS lives in config/conditions.csv. The
+  bounds of the other coordinates are derived from it. The parent-basin bound
+  q_A is not tabulated: it is measured from the basin reference run (see
+  committor.msm.parent_basin_bound).
 """
 
 import csv
@@ -27,7 +28,6 @@ class Condition:
     h: float
     regime: str
     lgcs_qB: float
-    fk_qB: float
 
     @property
     def tag(self):
@@ -52,8 +52,7 @@ def load_conditions(path=CONDITIONS_CSV):
     """
     with open(path) as f:
         rows = [
-            Condition(float(r["beta"]), float(r["h"]), r["regime"], float(r["lgcs_qB"]),
-                      float(r["fk_qB"]))
+            Condition(float(r["beta"]), float(r["h"]), r["regime"], float(r["lgcs_qB"]))
             for r in csv.DictReader(f)
         ]
     return sorted(rows, key=lambda c: (c.beta, c.h))

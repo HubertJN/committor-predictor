@@ -12,11 +12,11 @@ dependencies = [
     "scipy",
     "numba",
     "h5py",
+    "pandas",
+    "pyarrow",
     "torch",
-    "scikit-learn",
     "deeptime",
     "matplotlib",
-    "pyyaml",
 ]
 
 [project.optional-dependencies]
