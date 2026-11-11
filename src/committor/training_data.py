@@ -10,11 +10,10 @@ grids    (n, L*L/8) uint8, packed bits (see committor.grids)
 attrs    (n, 4) float64, columns ATTR_COLUMNS
 """
 
-import math
-
 import h5py
 import numpy as np
 import pandas as pd
+from sklearn.model_selection import train_test_split
 
 from committor import grids as gridlib
 
@@ -70,70 +69,54 @@ def read_grids(path, indices=None):
 # ------------------------------------------- the CNN train/validation/test split
 
 SPLIT_BINS = 10
-SPLIT_MAX = 10000
 VALID_FRACTION = 0.2
 TEST_FRACTION = 0.2
 SPLIT_SEED = 42
 
 
-def uniform_subset(pb, n_bins=SPLIT_BINS, max_total=SPLIT_MAX, seed=SPLIT_SEED):
-    """Rows of a training file in the subset, uniform in p_B, that the CNN was trained on.
+def split_labels(pb, per_bin=None, n_bins=SPLIT_BINS, seed=SPLIT_SEED):
+    """Which part of the CNN's data, train, validation or test, each labelled row belongs to.
 
-    Every bin of p_B in [0, 1] gives the same number of rows, the size of the
-    smallest interior bin (capped at max_total / n_bins), drawn without
-    replacement with the legacy numpy RandomState; bins smaller than that give
-    all their rows.
-
-    Returns
-    -------
-    numpy.ndarray of int, sorted
-    """
-    rng = np.random.RandomState(seed)
-    edges = np.linspace(0.0, 1.0, n_bins + 1)
-    rows = []
-    for i in range(n_bins):
-        upper = pb <= edges[i + 1] if i == n_bins - 1 else pb < edges[i + 1]
-        rows.append(np.flatnonzero((pb >= edges[i]) & upper))
-    k = min(min(len(r) for r in rows[1:-1]), max_total // n_bins)
-    picked = [rng.choice(r, size=min(k, len(r)), replace=False) for r in rows if min(k, len(r))]
-    return np.sort(np.concatenate(picked))
-
-
-def split(n, valid_fraction=VALID_FRACTION, test_fraction=TEST_FRACTION, seed=SPLIT_SEED):
-    """Train, validation and test positions within a subset of size n.
-
-    The same positions as two calls of sklearn's train_test_split with
-    random_state=seed: test first, then validation out of the rest.
-
-    Returns
-    -------
-    train, valid, test : numpy.ndarray of int
-    """
-    perm = np.random.RandomState(seed).permutation(n)
-    n_test = math.ceil(test_fraction * n)
-    test, rest = perm[:n_test], perm[n_test:]
-    perm = np.random.RandomState(seed).permutation(rest.size)
-    n_valid = math.ceil(valid_fraction / (1 - test_fraction) * rest.size)
-    return rest[perm[n_valid:]], rest[perm[:n_valid]], test
-
-
-def split_labels(pb):
-    """Which part of the CNN's data each row of a training file belongs to.
+    1. p_B is cut into n_bins equal bins of [0, 1].
+    2. per_bin rows are drawn at random from every bin. The default is the size of
+       the smallest bin, the most that keeps the subset uniform in p_B. A smaller
+       value uses fewer rows; a larger one takes every row of the bins smaller
+       than it, so the subset is then no longer uniform.
+    3. The subset is split 60/20/20 by sklearn's train_test_split stratified on
+       the bin: test first, then validation out of the rest.
 
     Parameters
     ----------
     pb : array-like, shape (n,)
-        p_B of every row of the training file, in file order.
+        p_B of every labelled row, in row order.
+    per_bin : int, optional
+    n_bins : int
+    seed : int
 
     Returns
     -------
     pandas.Series of str, shape (n,): "train", "valid" or "test" for the rows of
-    the uniform subset, "" for the rows outside it.
+    the subset, "" for the rows outside it.
     """
     index = getattr(pb, "index", None)
-    pb = np.asarray(pb)
-    subset = uniform_subset(pb)
+    pb = np.asarray(pb, dtype=float)
+    bins = np.minimum((pb * n_bins).astype(int), n_bins - 1)
+    counts = np.bincount(bins, minlength=n_bins)
+    k = counts.min() if per_bin is None else per_bin
+    if k < 1:
+        raise ValueError(f"empty p_B bin or per_bin < 1 (bin counts {counts.tolist()})")
+
+    rng = np.random.default_rng(seed)
+    rows = np.concatenate([
+        rng.choice(np.flatnonzero(bins == b), size=min(k, counts[b]), replace=False)
+        for b in range(n_bins)
+    ])
+    rest, test = train_test_split(rows, test_size=TEST_FRACTION, stratify=bins[rows],
+                                  random_state=seed)
+    train, valid = train_test_split(rest, test_size=VALID_FRACTION / (1 - TEST_FRACTION),
+                                    stratify=bins[rest], random_state=seed)
+
     labels = np.full(pb.size, "", dtype=object)
-    for name, pos in zip(("train", "valid", "test"), split(subset.size)):
-        labels[subset[pos]] = name
+    for name, part in (("train", train), ("valid", valid), ("test", test)):
+        labels[part] = name
     return pd.Series(labels, index=index, name="split")

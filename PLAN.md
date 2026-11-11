@@ -115,6 +115,29 @@ for one condition. Timing of each coordinate on 10,000 grids is reported.
 Check: all 21 checkpoints load, and a table of test-set RMSE per condition is printed
 (expected about 0.01 to 0.02). Two epochs of training give the same losses as the `rewrite` branch.
 
+## Stage 4b: model format and split (done after stage 8, ahead of retraining)
+
+Brought forward from "Later" on 2026-11-11; the models are provisional (see "Later").
+
+- `model.ResidualCNNLayer`: `block1` and `block2` merged into one `block`. The 21 checkpoints
+  were converted outside the repo (keys `block1.1.*` to `block.1.*`, `block2.1.*` to
+  `block.3.*`; `epoch` and `val_loss` as plain Python numbers) into
+  `/tmp/phunsc/ising/models_merged/`, and the untracked `models` link points there. The
+  originals in `committor-predictor/models/` are untouched. Checkpoints load with
+  `weights_only=True`.
+- `training_data.split_labels(pb, per_bin=None)` replaces `uniform_subset`, `split` and the
+  old `split_labels`: 10 equal p_B bins; `per_bin` rows drawn per bin (default the smallest
+  bin, the most that stays uniform; larger is allowed and takes every row of smaller bins);
+  sklearn `train_test_split` stratified on the bin, test then validation, 60/20/20.
+  `scripts/train.py --per-bin` replaces `--max-samples`; the old 10,000-row cap is gone.
+
+Check: the converted models give exactly the predictions of the originals (21 models, random
+grids; and the stored `cnn` column of the labelled set). Overlap check (old split vs new
+test set, `cnn` column only, about 2 s): 58% of new test rows were in the old train or
+validation sets, yet within each p_B bin their RMSE equals that of unseen rows (bin-balanced,
+21 conditions pooled: 0.0098 seen vs 0.0099 unseen), and the median new-test RMSE is the old
+one's to 0.4%. The overlap does not measurably inflate the `cnn` fidelity.
+
 ## Stage 5: labelled set and coordinate tables
 
 This stage turns GASP's files into the two datasets everything downstream reads. Grids stay
@@ -133,9 +156,9 @@ error) in one HDF5 file. It is converted, once per condition, into a pair in `ou
   coordinate: `cnn`, `lgcs`, `fk`, `magnetisation`, `neg_energy`. Only the grids, `pb` and
   `pb_err` are taken from GASP; every other column is computed here.
 
-The train/valid/test split is not stored. It is a function of `pb` alone
-(`training_data.uniform_subset` then `split`, fixed seed), so `training_data.split_labels(pb)`
-returns it as a Series (train, valid, test, or empty) whenever a reader needs it.
+The train/valid/test split is not stored. It is a function of `pb` alone (fixed seed; see
+stage 4b), so `training_data.split_labels(pb)` returns it as a Series (train, valid, test, or
+empty) whenever a reader needs it.
 
 About 11,200 rows per condition, so CSV is small and opens anywhere. The table alone is
 enough to train a model on tabulated data (coordinates in, `pb` out), and `split_labels`
@@ -230,30 +253,26 @@ Three commits, each after you have looked at the figures:
 
 ## Later: training changes and retraining
 
-Not part of stages 1 to 9. These change what training computes or which configurations are
-held out, so they come as one batch followed by retraining all 21 models (about 3 h each on
-the RTX A2000, about 63 GPU-hours in total; either left running locally or sent to the GPU
-cluster). `scripts/train.py --all` is the only command the cluster needs, with `data/training`
-copied over (the training files, not the trajectories).
+**Current models are provisional (decided 2026-11-11).** The 21 checkpoints were trained on
+the old split (legacy `RandomState` subset and permutation, seed 42). They were converted to
+the merged `ResidualCNNLayer` format (stage 4b) and are used for all analysis for now, with
+the new split. 58% of the new test rows were in their training or validation sets; the stage
+4b check found no measurable effect on the `cnn` fidelity, but all 21 models must still be
+retrained on the new split before the paper. The `cnn` MSM rates (stage 6) do not use the
+split.
 
-Changes, from the earlier plan:
+Not part of stages 1 to 9. The remaining changes alter what training computes, so they come
+as one batch followed by retraining all 21 models (about 3 h each on the RTX A2000, about 63
+GPU-hours in total; either left running locally or sent to the GPU cluster).
+`scripts/train.py --all` is the only command the cluster needs, with `data/training` copied
+over (the training files, not the trajectories). The default `--per-bin` uses every row the
+uniform subset allows (about 8,100 per condition at 0.550_0.070, close to the old 10,000 cap).
 
-- Dataset selection and split: the current code is too messy (a hand-written subset draw with
-  the legacy `RandomState`, a hand-written permutation that imitates sklearn, and
-  `split_labels` on top). Replace all three with one short function:
-  1. `pd.cut` p_B into 10 equal bins.
-  2. Equalise: `groupby("bin").sample(n=k)` with `k` the smallest bin, rows drawn at random.
-     This step stays, because stratifying a split keeps each part's proportions but does not
-     make the bins equal. No stratification on `lgcs` (see Decisions).
-  3. Split: plain sklearn `train_test_split(..., stratify=bin)`, twice (test first, then
-     validation out of the rest), so each of the 60/20/20 parts has equal counts per bin.
-  It returns the train/valid/test label of every row. `scikit-learn` goes back into
-  `pyproject.toml` (removed in stage 1 because nothing used it).
+Changes still to make (the split and the merged layer are done, stage 4b):
+
 - `training.py`: `DataLoader` with `drop_last=True` for the training batches, seeded by a
   `torch.Generator`; a second loader for validation; summed `SmoothL1Loss` with the batch
   mean used for `.backward()`; one AdamW parameter group with a single weight decay.
-- `model.ResidualCNNLayer`: merge `block1` and `block2` into one `Sequential`. This changes
-  the state-dict keys, so old checkpoints stop loading.
 - Memory: keep grids as int8 up to the batch and convert each batch to float32 (the augmented
   training set is about 790 MB as float32 on the GPU).
 - Consider a group-equivariant CNN for the 8 lattice symmetries in place of the 8x augmentation.

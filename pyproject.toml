@@ -17,6 +17,7 @@ dependencies = [
     "torch",
     "deeptime",
     "matplotlib",
+    "scikit-learn",
 ]
 
 [project.optional-dependencies]

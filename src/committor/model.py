@@ -5,9 +5,8 @@ convolutions use circular padding, so the prediction respects the periodic
 boundaries; global average pooling makes it translation invariant.
 
 Checkpoints are dicts with model_state_dict, channels, num_cnn_layers and
-num_fc_layers (plus epoch and val_loss). The trained models in models/ are
-kept, so the attribute names of the modules below, which are the keys of the
-state dict, must not change.
+num_fc_layers (plus epoch and val_loss), holding only tensors and plain Python
+numbers, so they load with torch.load(weights_only=True).
 """
 
 import numpy as np
@@ -24,17 +23,15 @@ class ResidualCNNLayer(nn.Module):
 
     def __init__(self, channels):
         super().__init__()
-        self.block1 = nn.Sequential(
+        self.block = nn.Sequential(
             nn.SiLU(),
             nn.Conv2d(channels, channels, kernel_size=3, padding=1, padding_mode="circular"),
-        )
-        self.block2 = nn.Sequential(
             nn.SiLU(),
             nn.Conv2d(channels, channels, kernel_size=3, padding=1, padding_mode="circular"),
         )
 
     def forward(self, x):
-        return x + self.block2(self.block1(x))
+        return x + self.block(x)
 
 
 class ResidualLinearLayer(nn.Module):

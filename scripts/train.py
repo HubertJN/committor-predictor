@@ -16,7 +16,7 @@ import logging
 
 import torch
 
-from committor import conditions, paths, training, training_data
+from committor import conditions, paths, training
 
 logger = logging.getLogger("train")
 
@@ -34,8 +34,9 @@ def main():
     p.add_argument("--batch-size", type=int, default=training.BATCH_SIZE)
     p.add_argument("--lr", type=float, default=training.LR)
     p.add_argument("--weight-decay", type=float, default=training.WEIGHT_DECAY)
-    p.add_argument("--max-samples", type=int, default=training_data.SPLIT_MAX,
-                   help="cap on the uniform-in-p_B subset")
+    p.add_argument("--per-bin", type=int, default=None,
+                   help="rows drawn per p_B bin (default: the smallest bin's size, the most "
+                        "that keeps the subset uniform; larger is allowed but not uniform)")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--save-interval", type=int, default=0, help="0: no periodic checkpoints")
     p.add_argument("--device", default=None)
@@ -49,7 +50,7 @@ def main():
         if out.exists() and not args.overwrite:
             logger.info("[%s] %s exists; skipping (use --overwrite)", tag, out)
             continue
-        data = training.load_labelled(tag, args.max_samples)
+        data = training.load_labelled(tag, args.per_bin)
         logger.info("[%s] training: %d train (%d augmented), %d valid, %d test", tag,
                     len(data["train"]), 8 * len(data["train"]), len(data["valid"]),
                     len(data["test"]))

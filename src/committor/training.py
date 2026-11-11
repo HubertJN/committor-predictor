@@ -2,9 +2,9 @@
 
 Conventions
 -----------
-- The labelled set is the uniform-in-p_B subset of a training file
-  (training_data.uniform_subset), split 60/20/20 into train, validation and
-  test (training_data.split). The test set is never used here.
+- The data is the uniform-in-p_B subset of the labelled set, split 60/20/20
+  into train, validation and test (training_data.split_labels). The test set
+  is never used here.
 - The training set is augmented by the 8 symmetries of the square lattice,
   under which the Hamiltonian and the basins are invariant. Validation is not
   augmented.
@@ -36,8 +36,11 @@ LR = 1e-3
 WEIGHT_DECAY = 1e-4
 
 
-def load_labelled(tag, max_total=training_data.SPLIT_MAX):
+def load_labelled(tag, per_bin=None):
     """Grids, labels and the train/validation/test positions of the labelled set of `tag`.
+
+    per_bin is passed to training_data.split_labels (default: the most rows per
+    p_B bin that keep the subset uniform).
 
     Returns
     -------
@@ -45,14 +48,13 @@ def load_labelled(tag, max_total=training_data.SPLIT_MAX):
     (positions into grids).
     """
     pb = database.read_labelled(tag)["pb"].to_numpy()
-    rows = training_data.uniform_subset(pb, max_total=max_total)
-    train, valid, test = training_data.split(rows.size)
+    labels = training_data.split_labels(pb, per_bin).to_numpy()
+    rows = np.flatnonzero(labels != "")
+    parts = {name: np.flatnonzero(labels[rows] == name) for name in ("train", "valid", "test")}
     return {
         "grids": database.read_labelled_grids(tag, rows),
         "pb": pb[rows].astype(np.float32),
-        "train": train,
-        "valid": valid,
-        "test": test,
+        **parts,
     }
 
 
@@ -100,8 +102,8 @@ def checkpoint(net, epoch, val_loss):
         "channels": net.init_conv[0].out_channels,
         "num_cnn_layers": len(net.cnn_blocks),
         "num_fc_layers": len(net.fc_blocks),
-        "epoch": epoch,
-        "val_loss": val_loss,
+        "epoch": int(epoch),
+        "val_loss": float(val_loss),
     }
 
 
