@@ -20,13 +20,13 @@ as in revision_tpt_data.npz, the cache of the original script (the default), or
   {tag}__lgcs             (n_records, n_trajectories) LGCS history
   {tag}__record_interval  sweeps between records
 from which t_TP is measured here with q_A and q_B from the LGCS MSM of
-results/msm (written by scripts/run_msm.py). The swarms themselves are run in
+output/msm (written by scripts/run_msm.py). The swarms themselves are run in
 GASP; this repo does not simulate.
 
 --source selects where the lags and t_BF come from:
   published  msm_analysis_{tag}_{rc}.npz (selected_m) and nucleation_{tag}.npz
              of the original analysis, giving the draft figure and CSV;
-  new        results/msm/msm_{tag}_{cv}.npz (selected_lag) and the GASP
+  new        output/msm/msm_{tag}_{cv}.npz (selected_lag) and the GASP
              nucleation file; outputs get the suffix _new.
 
 Example:
@@ -183,7 +183,7 @@ def main():
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--swarms", type=Path, default=DEFAULT_SWARMS, help="swarm npz file")
     p.add_argument("--source", choices=("published", "new"), default="published",
-                   help="published: original msm_analysis files; new: results/msm from run_msm.py")
+                   help="published: original msm_analysis files; new: output/msm from run_msm.py")
     p.add_argument("--out-dir", type=Path, default=paths.figure_dir())
     args = p.parse_args()
     args.out_dir.mkdir(parents=True, exist_ok=True)

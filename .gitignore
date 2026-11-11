@@ -1,6 +1,6 @@
 data/
 models
-results/
+output/
 logs/
 *.egg-info/
 __pycache__/

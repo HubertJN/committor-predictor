@@ -4,7 +4,7 @@ Rates, lags and intervals are those of the nucleation figure (see
 scripts/figures/nucleation.py): --source published recomputes the MSM rates from
 the stored count matrices at the published lags (config/published_lags.csv; the
 FK lags are those of the September FK analysis, threshold 0.2), --source new
-reads the selected-lag results of scripts/run_msm.py in results/msm. J_BF is
+reads the selected-lag results of scripts/run_msm.py in output/msm. J_BF is
 refitted from the GASP nucleation files.
 
 Each 1-sigma is half the 95% interval over 1.96 (for brute force this is its
@@ -33,7 +33,7 @@ from committor import conditions, paths  # noqa: E402
 CVS = ("cnn", "lgcs", "fk")
 LABELS = {"cnn": "pB-NN", "lgcs": "LGCS", "fk": "FK"}
 EXCLUDE = ["0.511_0.028"]
-TABLE_DIR = paths.RESULTS / "tables"
+TABLE_DIR = paths.OUTPUT / "tables"
 
 
 def sigma_from_interval(low, high):
@@ -131,7 +131,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--source", choices=("published", "new"), default="published",
-                   help="published: stored count matrices; new: results/msm from run_msm.py")
+                   help="published: stored count matrices; new: output/msm from run_msm.py")
     p.add_argument("--exclude", nargs="*", default=EXCLUDE, metavar="TAG",
                    help="conditions flagged in the table and left out of the means "
                         "(default: %(default)s)")

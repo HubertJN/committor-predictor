@@ -20,6 +20,7 @@ Acceptance is by looking at the figures; numbers may differ from the old manuscr
 | MSM counts | Unweighted. `seed_weight` in the trajectory files is not read |
 | Lag | Shortest lag on a plateau of the slowest implied timescale (threshold 0.1). No published-lag table |
 | States | 40 for `cnn`, 20 for every other coordinate |
+| Output | Everything the package writes goes under git-ignored `output/`: `labelled/`, `coordinates/`, `msm/`, `tables/`, and `figures/` for every figure |
 | Data | One git-ignored `data/` folder. Symlinks for now, real files at the end (stage 9) |
 | Figures kept | nucleation rates, rate table, conditional committor, fidelity ladder, lag sensitivity, ITS and rate against lag, ITS diagnostic, transition path time, MLE fit, parameter search, saliency |
 | Figures dropped | cluster percolation, committor scatter, diff fraction, rate differences (the rate table covers it) |
@@ -51,7 +52,7 @@ Remove: `legacy/`, `config/published_lags.csv`, `src/committor/sigmoid.py`,
 
 `paths.py`: one root for inputs, `data/` (`COMMITTOR_DATA` overrides it), with
 `data/training/`, `data/trajectories/`, `data/nucleation/`, `data/transition_paths.npz`.
-`models/` and `results/` stay in the repo. Drop the four separate environment variables.
+`models/` and `output/` stay in the repo. Drop the four separate environment variables.
 
 Symlinks (temporary, removed in stage 9):
 
@@ -122,7 +123,7 @@ in HDF5; numbers go in tables with one row per configuration and one column per 
 ### 5a. Labelled set (the configurations with a brute-force committor)
 
 GASP's training file holds the grids and four attributes (magnetisation, LGCS, p_B, its
-error) in one HDF5 file. It is converted, once per condition, into a pair in `results/labelled/`:
+error) in one HDF5 file. It is converted, once per condition, into a pair in `output/labelled/`:
 
 - `grids_{tag}.hdf5`: dataset `grids`, int8 +-1, shape (n, L, L), gzip-compressed, with
   attributes `L`, `beta`, `h`. Every row of the GASP file, in the same order. Nothing else.
@@ -150,7 +151,7 @@ take their rows from `split_labels`. The GASP training file is read only by this
 
 GASP's trajectory file holds, for each of 2,600 seeds, 128 replicas saved at 11 lags, plus
 the all-down basin runs: about 3.7 million grids per condition. The grids stay there. The
-coordinates of every one of them go in `results/coordinates/trajectories_{tag}.parquet`
+coordinates of every one of them go in `output/coordinates/trajectories_{tag}.parquet`
 (Parquet because of the size):
 
 - Columns `beta`, `h`, `traj`, `lag`, then one per coordinate (float32).
@@ -186,7 +187,7 @@ mostly FK on the trajectory frames).
 - Stable bound q_B: `cnn` 0.995; `lgcs` from `conditions.csv`; `fk` and `magnetisation` the
   mean of the coordinate over the labelled table's configurations with LGCS within 10% of `lgcs_qB`
   (straight-line fit when fewer than 20); `neg_energy` the 0.15 quantile over trajectory
-  frames with LGCS above 0.5 L^2. All bounds are written to `results/msm/bounds.csv`.
+  frames with LGCS above 0.5 L^2. All bounds are written to `output/msm/bounds.csv`.
 - `msm.py`: `counts_from_values` takes the `(n_traj, n_lags + 1)` array. Remove `pi_first`,
   `pi_last` and the published-lag notes.
 - `analysis.py`, `scripts/run_msm.py`: read the Parquet table; L from the training header.
@@ -201,7 +202,7 @@ to the 3 November table (geometric means about 1.04 and 1.01).
 
 `fidelity.py` reads the test rows (`split_labels`) of `labelled_{tag}.csv` and gives, for each coordinate,
 the conditional mean and standard deviation of p_B in 20 equal-occupancy bins, eta^2, omega^2
-and the residual scatter. One summary CSV, `results/tables/fidelity.csv`.
+and the residual scatter. One summary CSV, `output/tables/fidelity.csv`.
 
 Check: `cnn` and `lgcs` medians close to 0.996 / 0.018 and 0.993 / 0.026 (same test set and models).
 

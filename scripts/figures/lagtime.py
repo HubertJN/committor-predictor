@@ -8,7 +8,7 @@ One panel per CV, one line per condition, coloured by regime.
 --source published rebuilds the per-lag MSMs with committor.msm.analyse from the
 stored count matrices (C_matrices_{tag}_{rc}.npz, as in nucleation.py), which is
 what the revision drafts used (FK: the September count matrices). --source new
-reads the per-lag results of scripts/run_msm.py in results/msm instead. Rates
+reads the per-lag results of scripts/run_msm.py in output/msm instead. Rates
 and timescales do not depend on the plateau threshold; only the selected lag does.
 
 The summary CSV lists, per condition and CV:
@@ -65,7 +65,7 @@ def per_lag_published(tag, cv, L, counts_dir=COUNTS_DIR):
 
 
 def per_lag_new(tag, cv):
-    """Lags, slowest implied timescale and rate from results/msm (scripts/run_msm.py)."""
+    """Lags, slowest implied timescale and rate from output/msm (scripts/run_msm.py)."""
     with np.load(paths.msm_file(tag, cv), allow_pickle=True) as r:
         return dict(lags=r["lags"], its=r["timescales"][:, 0], rates=r["rate"])
 
@@ -230,7 +230,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--source", choices=("published", "new"), default="published",
-                   help="published: stored count matrices; new: results/msm from run_msm.py")
+                   help="published: stored count matrices; new: output/msm from run_msm.py")
     p.add_argument("--exclude", nargs="*", default=EXCLUDE, metavar="TAG",
                    help="conditions left out of the figures and medians (default: %(default)s)")
     p.add_argument("--its-tol", type=float, default=ITS_TOL)

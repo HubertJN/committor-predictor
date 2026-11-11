@@ -7,7 +7,7 @@ Inputs are read from {data} and never written to:
     {data}/transition_paths.npz                      brute-force transition path times
 Trained models live in
     models/cnn_ch64_cn3_fc2_{tag}.pth
-and every output goes under results/.
+and every output goes under output/.
 
 {data} is the data directory of this repository; COMMITTOR_DATA overrides it.
 """
@@ -19,7 +19,7 @@ REPO = Path(__file__).resolve().parents[2]
 
 DATA = Path(os.environ.get("COMMITTOR_DATA", REPO / "data"))
 MODELS = REPO / "models"
-RESULTS = REPO / "results"
+OUTPUT = REPO / "output"
 CONFIG = REPO / "config"
 
 
@@ -48,20 +48,20 @@ def parameter_search_file():
 
 
 def cv_file(tag):
-    return RESULTS / "database" / f"cvs_{tag}.hdf5"
+    return OUTPUT / "database" / f"cvs_{tag}.hdf5"
 
 
 def master_file():
-    return RESULTS / "database" / "database.hdf5"
+    return OUTPUT / "database" / "database.hdf5"
 
 
 def count_matrix_file(tag, cv):
-    return RESULTS / "msm" / f"counts_{tag}_{cv}.npz"
+    return OUTPUT / "msm" / f"counts_{tag}_{cv}.npz"
 
 
 def msm_file(tag, cv):
-    return RESULTS / "msm" / f"msm_{tag}_{cv}.npz"
+    return OUTPUT / "msm" / f"msm_{tag}_{cv}.npz"
 
 
 def figure_dir():
-    return RESULTS / "figures"
+    return OUTPUT / "figures"

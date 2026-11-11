@@ -11,7 +11,7 @@ committor.brute_force.
 Points are coloured by beta and labelled with h.
 The published figure has no FK
 points; --fk adds them as triangles. --source new plots instead the rates of
-the regenerated trajectories (results/msm, written by scripts/run_msm.py).
+the regenerated trajectories (output/msm, written by scripts/run_msm.py).
 
 Example:
     python scripts/figures/nucleation.py
@@ -103,7 +103,7 @@ def brute_force_rate(condition):
 
 
 def new_rate(condition, cv):
-    """MSM rate at the selected lag from results/msm (scripts/run_msm.py on the new data)."""
+    """MSM rate at the selected lag from output/msm (scripts/run_msm.py on the new data)."""
     with np.load(paths.msm_file(condition.tag, cv), allow_pickle=True) as r:
         lag = int(r["selected_lag"])
         i = list(r["lags"]).index(lag)
@@ -117,7 +117,7 @@ def collect_rates(cvs, counts_dir=COUNTS_DIR, n_bootstrap=N_BOOTSTRAP, processes
     """Brute-force and MSM rates of every condition.
 
     source is "published" (stored count matrices at the published lags) or
-    "new" (the selected-lag results of scripts/run_msm.py in results/msm).
+    "new" (the selected-lag results of scripts/run_msm.py in output/msm).
 
     Returns
     -------
@@ -249,7 +249,7 @@ def main():
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--fk", action="store_true", help="also plot the FK MSM rates")
     p.add_argument("--source", choices=("published", "new"), default="published",
-                   help="published: stored count matrices; new: results/msm from run_msm.py")
+                   help="published: stored count matrices; new: output/msm from run_msm.py")
     p.add_argument("--counts-dir", type=Path, default=COUNTS_DIR)
     p.add_argument("--n-bootstrap", type=int, default=N_BOOTSTRAP)
     p.add_argument("--processes", type=int, default=None)

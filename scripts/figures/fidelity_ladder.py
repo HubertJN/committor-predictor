@@ -157,7 +157,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--source", choices=("published", "new"), default="published",
-                   help="published: stored count matrices; new: results/msm from run_msm.py")
+                   help="published: stored count matrices; new: output/msm from run_msm.py")
     p.add_argument("--fidelity-csv", type=Path, default=FIDELITY_CSV)
     p.add_argument("--exclude", nargs="*", default=EXCLUDE, metavar="TAG",
                    help="conditions to leave out (default: %(default)s)")

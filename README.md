@@ -17,7 +17,7 @@ pip install -e ".[dev]"
 
 - `src/committor/` - the library
   - `conditions` - the (beta, h) table in `config/conditions.csv` and the LGCS/FK q_B bounds
-  - `paths` - where GASP data, models and results live
+  - `paths` - where GASP data, models and output live
   - `grids`, `training_data`, `trajectories` - readers for GASP output (`training_data` also
     holds the uniform-in-p_B subset and the 60/20/20 train/validation/test split)
   - `model` - the CNN committor and its predictions
@@ -46,7 +46,7 @@ Inputs are read from `data/` (`COMMITTOR_DATA` overrides it) and are not in git:
 | `data/transition_paths.npz`       | brute-force transition path times              |
 | `models/`                         | CNN weights                                    |
 
-Outputs go under `results/`.
+Outputs go under `output/`.
 
 Temporary: `data/training`, `data/trajectories`, `data/nucleation`,
 `data/transition_paths.npz` and `models` are currently symlinks to other directories on this
@@ -63,4 +63,4 @@ machine. They are to be replaced by the files themselves (PLAN.md, stage 9).
    fk) on every seed and trajectory frame.
 4. `python scripts/run_msm.py --tags 0.550_0.070` builds the MSMs and prints rates
    relative to brute force.
-5. `python scripts/figures/<name>.py` draws a paper figure into `results/figures/`.
+5. `python scripts/figures/<name>.py` draws a paper figure into `output/figures/`.

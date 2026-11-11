@@ -7,7 +7,7 @@ is the lag chosen by committor.msm.select_lag with --plateau-threshold.
 The count matrices are read from npz files with one C_m{lag} entry per lag.
 --source legacy (default) uses the matrices of the original analysis, which
 give the published figure; --source package uses those written by
-committor.analysis.run (results/msm/counts_{tag}_{cv}.npz, periodic LGCS), which
+committor.analysis.run (output/msm/counts_{tag}_{cv}.npz, periodic LGCS), which
 come from the regenerated trajectories, and writes its_diagnostic_new.svg.
 
 The circled lag is the selection at the canonical threshold 0.1

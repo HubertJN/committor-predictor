@@ -1,4 +1,4 @@
-"""Build MSMs from the CV database and write counts and rates to results/msm.
+"""Build MSMs from the CV database and write counts and rates to output/msm.
 
 Prints, for each condition and CV, the selected lag and the rate relative to
 the brute-force rate.
