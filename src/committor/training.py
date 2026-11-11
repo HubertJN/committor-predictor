@@ -8,11 +8,15 @@ Conventions
 - The training set is augmented by the 8 symmetries of the square lattice,
   under which the Hamiltonian and the basins are invariant. Validation is not
   augmented.
-- Each epoch shuffles the training set and splits it into round(n / batch_size)
-  nearly equal batches. The loss is SmoothL1 between predicted and labelled
-  p_B; the optimiser is AdamW, with weight decay on every parameter whose name
-  contains neither "bn" nor "bias" (so the BatchNorm weight is decayed, as in
-  the original code).
+- Grids stay int8 on the device (the augmented set is 8x larger) and each batch
+  is converted to float32 as it is used.
+- Training batches come from a DataLoader that reshuffles every epoch, seeded
+  by a torch.Generator, and drops the last incomplete batch, so every batch has
+  batch_size grids. Validation uses a second, unshuffled loader.
+- The loss is SmoothL1 between predicted and labelled p_B, summed over a batch;
+  its batch mean is what is back-propagated, and the epoch losses are the sums
+  over all grids divided by their number. The optimiser is AdamW with a single
+  weight decay on every parameter.
 - The checkpoint kept is the one with the lowest validation loss, in the format
   model.load_model reads.
 """
@@ -24,6 +28,7 @@ import numpy as np
 import pandas as pd
 import torch
 from torch import nn
+from torch.utils.data import DataLoader, TensorDataset
 
 from committor import database, training_data
 from committor import model as modellib
@@ -78,23 +83,6 @@ def augment(grids, labels):
     return torch.cat(images), labels.repeat(8, 1)
 
 
-def batches(n, batch_size, rng):
-    """Shuffled positions 0..n-1 split into round(n / batch_size) nearly equal batches."""
-    return np.array_split(rng.permutation(n), max(1, round(n / batch_size)))
-
-
-def optimizer(net, lr=LR, weight_decay=WEIGHT_DECAY):
-    """AdamW with weight decay on every parameter except those named bn or bias."""
-    decay, no_decay = [], []
-    for name, param in net.named_parameters():
-        (no_decay if "bn" in name or "bias" in name else decay).append(param)
-    return torch.optim.AdamW(
-        [{"params": decay, "weight_decay": weight_decay},
-         {"params": no_decay, "weight_decay": 0.0}],
-        lr=lr,
-    )
-
-
 def checkpoint(net, epoch, val_loss):
     """Checkpoint dict in the format of model.load_model, on the CPU."""
     return {
@@ -107,13 +95,15 @@ def checkpoint(net, epoch, val_loss):
     }
 
 
-def _mean_loss(net, loss_fn, x, y, batch_size):
-    total = 0.0
+def _validation_loss(net, loss_fn, loader):
+    """Mean loss over every grid of the loader, with the network in eval mode."""
+    net.eval()
+    total, n = 0.0, 0
     with torch.no_grad():
-        for start in range(0, len(x), batch_size):
-            xb, yb = x[start:start + batch_size], y[start:start + batch_size]
-            total += loss_fn(net(xb), yb).item() * len(xb)
-    return total / len(x)
+        for xb, yb in loader:
+            total += loss_fn(net(xb.float()), yb).item()
+            n += len(xb)
+    return total / n
 
 
 def train(data, channels=64, num_cnn_layers=3, num_fc_layers=2, epochs=EPOCHS,
@@ -132,7 +122,8 @@ def train(data, channels=64, num_cnn_layers=3, num_fc_layers=2, epochs=EPOCHS,
     device : str, optional
         Default model.default_device().
     seed : int
-        Seeds the weight initialisation and the batch order.
+        Seeds the weight initialisation (torch.manual_seed) and the batch order
+        (the training loader's torch.Generator).
     on_epoch : callable, optional
         Called as on_epoch(epoch, net, val_loss, best) after every epoch, with
         best the best checkpoint so far; use it for periodic saving.
@@ -148,35 +139,36 @@ def train(data, channels=64, num_cnn_layers=3, num_fc_layers=2, epochs=EPOCHS,
     """
     device = device or modellib.default_device()
     torch.manual_seed(seed)
-    rng = np.random.default_rng(seed)
 
     def tensors(pos):
-        x = torch.as_tensor(data["grids"][pos], dtype=torch.float32).unsqueeze(1)
-        y = torch.as_tensor(data["pb"][pos]).unsqueeze(1)
+        x = torch.as_tensor(data["grids"][pos], dtype=torch.int8).unsqueeze(1)
+        y = torch.as_tensor(data["pb"][pos], dtype=torch.float32).unsqueeze(1)
         return x.to(device), y.to(device)
 
-    x_train, y_train = augment(*tensors(data["train"]))
-    x_valid, y_valid = tensors(data["valid"])
+    train_loader = DataLoader(
+        TensorDataset(*augment(*tensors(data["train"]))), batch_size=batch_size,
+        shuffle=True, drop_last=True, generator=torch.Generator().manual_seed(seed),
+    )
+    valid_loader = DataLoader(TensorDataset(*tensors(data["valid"])), batch_size=batch_size)
 
     net = modellib.CNN(channels, num_cnn_layers, num_fc_layers).to(device)
-    opt = optimizer(net, lr, weight_decay)
-    loss_fn = nn.SmoothL1Loss()
+    opt = torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=weight_decay)
+    loss_fn = nn.SmoothL1Loss(reduction="sum")
     best, history = None, []
 
     for epoch in range(1, epochs + 1):
         start = time.perf_counter()
         net.train()
-        total = 0.0
-        for batch in batches(len(x_train), batch_size, rng):
-            xb, yb = x_train[batch], y_train[batch]
-            loss = loss_fn(net(xb), yb)
+        total, n = 0.0, 0
+        for xb, yb in train_loader:
+            loss = loss_fn(net(xb.float()), yb)
             opt.zero_grad()
-            loss.backward()
+            (loss / len(xb)).backward()
             opt.step()
-            total += loss.item() * len(batch)
-        net.eval()
-        train_loss = total / len(x_train)
-        val_loss = _mean_loss(net, loss_fn, x_valid, y_valid, batch_size)
+            total += loss.item()
+            n += len(xb)
+        train_loss = total / n
+        val_loss = _validation_loss(net, loss_fn, valid_loader)
         if best is None or val_loss < best["val_loss"]:
             best = checkpoint(net, epoch, val_loss)
         history.append({"epoch": epoch, "train_loss": train_loss, "val_loss": val_loss})

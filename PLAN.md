@@ -261,20 +261,28 @@ the new split. 58% of the new test rows were in their training or validation set
 retrained on the new split before the paper. The `cnn` MSM rates (stage 6) do not use the
 split.
 
-Not part of stages 1 to 9. The remaining changes alter what training computes, so they come
-as one batch followed by retraining all 21 models (about 3 h each on the RTX A2000, about 63
-GPU-hours in total; either left running locally or sent to the GPU cluster).
-`scripts/train.py --all` is the only command the cluster needs, with `data/training` copied
-over (the training files, not the trajectories). The default `--per-bin` uses every row the
-uniform subset allows (about 8,100 per condition at 0.550_0.070, close to the old 10,000 cap).
+Not part of stages 1 to 9. Retraining all 21 models takes about 3 h each on the RTX A2000
+(83 s per epoch at 0.550_0.070, 128 epochs), about 63 GPU-hours in total; either left
+running locally or sent to the GPU cluster. `scripts/train.py --all` is the only command the
+cluster needs, with `data/training` copied over (the training files, not the trajectories).
+The default `--per-bin` uses every row the uniform subset allows (about 8,100 per condition
+at 0.550_0.070, close to the old 10,000 cap).
 
-Changes still to make (the split and the merged layer are done, stage 4b):
+Training changes, done 2026-11-11 (the split and the merged layer in stage 4b):
 
-- `training.py`: `DataLoader` with `drop_last=True` for the training batches, seeded by a
-  `torch.Generator`; a second loader for validation; summed `SmoothL1Loss` with the batch
-  mean used for `.backward()`; one AdamW parameter group with a single weight decay.
-- Memory: keep grids as int8 up to the batch and convert each batch to float32 (the augmented
-  training set is about 790 MB as float32 on the GPU).
+- `training.py`: a `DataLoader` with `shuffle=True`, `drop_last=True` and a seeded
+  `torch.Generator` for the training batches; a second, unshuffled loader for validation;
+  `SmoothL1Loss(reduction="sum")`, with the batch mean back-propagated and the epoch losses
+  exact means over all grids; one AdamW parameter group with a single weight decay (biases
+  and the BatchNorm parameters are now decayed too). The `batches` and `optimizer` helpers
+  are gone.
+- Memory: grids stay int8 on the device, augmented, and each batch is converted to float32
+  (peak GPU memory 2.5 GB for a full epoch).
+- Check: the same seed gives identical losses, a different seed different ones (2 epochs,
+  deterministic cuDNN); the checkpoint reloads with `weights_only=True`.
+
+Still open:
+
 - Consider a group-equivariant CNN for the 8 lattice symmetries in place of the 8x augmentation.
 
 After retraining, in order: rebuild the `cnn` column of both tables for every condition
