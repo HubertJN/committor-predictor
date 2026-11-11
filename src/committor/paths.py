@@ -47,12 +47,16 @@ def parameter_search_file():
     return CONFIG / "parameter_search.csv"
 
 
-def cv_file(tag):
-    return OUTPUT / "database" / f"cvs_{tag}.hdf5"
+def labelled_grids_file(tag):
+    return OUTPUT / "labelled" / f"grids_{tag}.hdf5"
 
 
-def master_file():
-    return OUTPUT / "database" / "database.hdf5"
+def labelled_file(tag):
+    return OUTPUT / "labelled" / f"labelled_{tag}.csv"
+
+
+def coordinates_file(tag):
+    return OUTPUT / "coordinates" / f"trajectories_{tag}.parquet"
 
 
 def count_matrix_file(tag, cv):

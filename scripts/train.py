@@ -49,7 +49,7 @@ def main():
         if out.exists() and not args.overwrite:
             logger.info("[%s] %s exists; skipping (use --overwrite)", tag, out)
             continue
-        data = training.load_labelled(paths.training_file(tag), args.max_samples)
+        data = training.load_labelled(tag, args.max_samples)
         logger.info("[%s] training: %d train (%d augmented), %d valid, %d test", tag,
                     len(data["train"]), 8 * len(data["train"]), len(data["valid"]),
                     len(data["test"]))

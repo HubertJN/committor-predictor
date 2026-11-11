@@ -1,4 +1,7 @@
-"""Read the labelled training configurations written by GASP.
+"""Read the labelled training configurations written by GASP, and choose the CNN's data.
+
+Only committor.database reads the GASP file, to build the labelled set; the
+rest of the package reads that.
 
 File layout (gridstates_training_{tag}.hdf5)
 --------------------------------------------
@@ -134,31 +137,3 @@ def split_labels(pb):
     for name, pos in zip(("train", "valid", "test"), split(subset.size)):
         labels[subset[pos]] = name
     return pd.Series(labels, index=index, name="split")
-
-
-def load_test_set(path):
-    """Test grids and labels of a training file.
-
-    Returns
-    -------
-    grids : numpy.ndarray of int8, shape (n, L, L)
-    table : pandas.DataFrame, one row per grid in the same order, indexed by the
-        row in the training file, with columns pb (labels rounded to float32, as
-        the models were scored), pb_exact, pb_err, lgcs (from the GASP attrs) and
-        pos (the position of the grid in the uniform subset).
-    """
-    attrs = read_attrs(path)
-    subset = uniform_subset(attrs["pb"].to_numpy())
-    pos = split(subset.size)[2]
-    rows = subset[pos]
-    table = pd.DataFrame(
-        {
-            "pb": attrs["pb"].to_numpy()[rows].astype(np.float32).astype(float),
-            "pb_exact": attrs["pb"].to_numpy()[rows],
-            "pb_err": attrs["pb_err"].to_numpy()[rows],
-            "lgcs": attrs["lgcs"].to_numpy()[rows],
-            "pos": pos,
-        },
-        index=pd.Index(rows, name="row"),
-    )
-    return read_grids(path, rows), table

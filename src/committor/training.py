@@ -25,8 +25,8 @@ import pandas as pd
 import torch
 from torch import nn
 
+from committor import database, training_data
 from committor import model as modellib
-from committor import training_data
 
 logger = logging.getLogger(__name__)
 
@@ -36,19 +36,19 @@ LR = 1e-3
 WEIGHT_DECAY = 1e-4
 
 
-def load_labelled(path, max_total=training_data.SPLIT_MAX):
-    """Grids, labels and the train/validation/test positions of a training file.
+def load_labelled(tag, max_total=training_data.SPLIT_MAX):
+    """Grids, labels and the train/validation/test positions of the labelled set of `tag`.
 
     Returns
     -------
     dict with grids (n, L, L) int8, pb (n,) float32 and train, valid, test
     (positions into grids).
     """
-    pb = training_data.read_attrs(path)["pb"].to_numpy()
+    pb = database.read_labelled(tag)["pb"].to_numpy()
     rows = training_data.uniform_subset(pb, max_total=max_total)
     train, valid, test = training_data.split(rows.size)
     return {
-        "grids": training_data.read_grids(path, rows),
+        "grids": database.read_labelled_grids(tag, rows),
         "pb": pb[rows].astype(np.float32),
         "train": train,
         "valid": valid,

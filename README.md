@@ -24,7 +24,8 @@ pip install -e ".[dev]"
   - `training` - CNN training: symmetry augmentation, AdamW + SmoothL1, best-validation checkpoint
   - `coordinates` - the coordinates computed from grids: `cnn`, `lgcs`, `fk`, `magnetisation`,
     `neg_energy`
-  - `database` - every CV evaluated on every stored configuration, one HDF5 file per condition
+  - `database` - the labelled set (grids in HDF5, a CSV of p_B and every coordinate) and the
+    trajectory table (a Parquet file of every coordinate on every trajectory frame)
   - `msm` - states, count matrices, lag selection, rates and bootstrap intervals
   - `analysis` - from the database to MSM rates for one condition and CV
   - `brute_force` - maximum-likelihood rates from nucleation swarms

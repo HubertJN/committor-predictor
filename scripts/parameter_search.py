@@ -48,7 +48,7 @@ def main():
     args = p.parse_args()
 
     channels, cnn_layers, fc_layers = GRID[args.index]
-    data = training.load_labelled(paths.training_file(args.tag))
+    data = training.load_labelled(args.tag)
     start = time.perf_counter()
     best, _ = training.train(data, channels, cnn_layers, fc_layers, args.epochs,
                              device=args.device)

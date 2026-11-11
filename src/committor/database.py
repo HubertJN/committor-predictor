@@ -1,161 +1,241 @@
-"""The CV database: every CV evaluated on every stored configuration.
+"""The two datasets built from GASP's files, which everything downstream reads.
 
-One file per condition (cvs_{tag}.hdf5) and a master file (database.hdf5)
-that links them and holds a table of conditions. Grids themselves are not
-copied; they stay in the GASP training and trajectory files, and each CV file
-records which ones it was built from.
+Grids stay in HDF5. Numbers go in tables with one row per configuration and one
+column per coordinate (committor.coordinates.NAMES).
 
-File layout (cvs_{tag}.hdf5)
-----------------------------
-attrs              beta, h, L, trajectory_file, training_file, fk_seed, fk_draws
-lags               (n_lags,) as in the trajectory file
-seed_index         (n_seeds,) row of each seed in the training file
-{cv}/seeds         (n_seeds,) CV of each seed configuration
-{cv}/frames        (n_seeds, replicas, n_lags) CV of each trajectory frame
-{cv}/basin         (nsms, replicas, n_lags) CV of the basin reference frames
-pb/seeds           (n_seeds,) true committor of each seed (from training attrs)
-pb_err/seeds       (n_seeds,)
+Labelled set (output/labelled/)
+-------------------------------
+The configurations with a brute-force committor, from GASP's training file:
+    grids_{tag}.hdf5     dataset grids, int8 +-1, shape (n, L, L); attrs L, beta, h
+    labelled_{tag}.csv   row, pb, pb_err, then one column per coordinate
+Row i of the table is grid i of the HDF5 file and row i of the GASP file. Only
+the grids, pb and pb_err are taken from GASP. The train/validation/test split is
+not stored: it is committor.training_data.split_labels(pb).
 
-CVs
----
-cnn        predicted committor of the CNN for this condition
-lgcs       largest geometric cluster, periodic boundaries (as GASP)
-fk         mean largest FK cluster, FK_DRAWS draws, periodic boundaries
+Trajectory table (output/coordinates/trajectories_{tag}.parquet)
+----------------------------------------------------------------
+The coordinates of every configuration of GASP's trajectory file, whose grids
+stay there:
+    beta, h   the condition, the same on every row
+    traj      trajectory id. Replica r of seed s is s * replicas + r. Replica r
+              of basin run b, started from the all-down grid, is -(b * replicas + r) - 1.
+    lag       sweeps since the start. Lag 0 is the starting configuration: the
+              seed, copied onto each of its replicas, or the all-down grid.
+    then one column per coordinate (float32)
+Rows are sorted by (traj, lag) and every trajectory has every lag, so a column
+reshapes to (n_trajectories, n_lags + 1); see read_trajectories.
 
-FK values are seeded by a global frame index so they never depend on how the
-work was split: frame [s, r, k] has index (s * replicas + r) * n_lags + k,
-seeds have FK_SEED_OFFSET + training row, and basin frames have
-FK_BASIN_OFFSET + their flat index.
+FK draws are seeded by a global index of the configuration (see
+committor.coordinates.fk): the row for the labelled set (and so for the seeds,
+which are rows of it), FRAME_OFFSET + the flat index [s, r, k] for the frames
+and BASIN_OFFSET + the flat index for the basin frames. The values therefore do
+not depend on how the work is split.
 """
+
+import logging
 
 import h5py
 import numpy as np
+import pandas as pd
 
-from committor import conditions, coordinates, paths, trajectories
+from committor import coordinates, paths, training_data, trajectories
 from committor import model as modellib
 
-CVS = ("cnn", "lgcs", "fk")
-FK_SEED_OFFSET = 10**9
-FK_BASIN_OFFSET = 2 * 10**9
+logger = logging.getLogger(__name__)
+
+FRAME_OFFSET = 10**9
+BASIN_OFFSET = 3 * 10**9
 
 
-def _evaluate(cv, grids, beta, h, fk_indices, net, workers):
-    """CV of each grid in a flat (n, L, L) batch."""
-    return coordinates.evaluate(cv, grids, beta, h, fk_indices, net, workers)
+def _net(tag, name):
+    return modellib.load_model(paths.model_file(tag)) if name == "cnn" else None
 
 
-def build(tag, cvs=CVS, workers=10, log=print):
-    """Evaluate `cvs` on the trajectory file of `tag` and write cvs_{tag}.hdf5.
+# ---------------------------------------------------------------- labelled set
 
-    CVs already present in the file are skipped, so an interrupted build
-    resumes and a new CV can be added to an existing file.
+def build_labelled(tag, names=coordinates.NAMES, workers=1):
+    """Write the labelled pair of `tag`, adding the coordinates in `names` not yet in the table.
 
     Parameters
     ----------
     tag : str
-    cvs : sequence of str
+    names : sequence of str
+        Coordinates to add. "cnn" needs the trained model of the condition.
     workers : int
         Processes used for FK.
-    log : callable
 
     Returns
     -------
-    Path of the CV file.
+    Path of the table.
     """
-    traj_path = paths.trajectory_file(tag)
-    info = trajectories.read_info(traj_path)
+    source = paths.training_file(tag)
+    header = training_data.read_header(source)
+    beta, h = float(header["beta"]), float(header["h"])
+    grids_path, table_path = paths.labelled_grids_file(tag), paths.labelled_file(tag)
+    table_path.parent.mkdir(parents=True, exist_ok=True)
+
+    grids = training_data.read_grids(source)
+    if not grids_path.exists():
+        with h5py.File(grids_path, "w") as f:
+            f.create_dataset("grids", data=grids, compression="gzip", shuffle=True)
+            f.attrs.update(L=int(header["L"]), beta=beta, h=h)
+
+    if table_path.exists():
+        table = pd.read_csv(table_path)
+    else:
+        attrs = training_data.read_attrs(source)
+        table = pd.DataFrame({
+            "row": np.arange(len(attrs)),
+            "pb": attrs["pb"].to_numpy(),
+            "pb_err": attrs["pb_err"].to_numpy(),
+        })
+    for name in names:
+        if name in table:
+            continue
+        table[name] = coordinates.evaluate(
+            name, grids, beta=beta, h=h, indices=table["row"].to_numpy(),
+            net=_net(tag, name), workers=workers,
+        )
+        table.to_csv(table_path, index=False)
+        logger.info("[%s] labelled: %s done", tag, name)
+    return table_path
+
+
+def read_labelled(tag):
+    """The labelled table of `tag`, one row per labelled configuration."""
+    return pd.read_csv(paths.labelled_file(tag))
+
+
+def read_labelled_grids(tag, rows=None):
+    """Labelled grids of `tag` as int8 +-1, shape (n, L, L).
+
+    Parameters
+    ----------
+    tag : str
+    rows : array of int, optional
+        Rows to return, in the order given. Default all.
+    """
+    with h5py.File(paths.labelled_grids_file(tag), "r") as f:
+        grids = f["grids"][()]
+    return grids if rows is None else grids[np.asarray(rows)]
+
+
+def test_set(tag):
+    """The held-out test configurations of the CNN of `tag`.
+
+    Returns
+    -------
+    grids : numpy.ndarray of int8, shape (n, L, L)
+    table : pandas.DataFrame
+        The rows of the labelled table whose split is "test", in row order.
+    """
+    table = read_labelled(tag)
+    table = table[training_data.split_labels(table["pb"]) == "test"]
+    return read_labelled_grids(tag, table["row"].to_numpy()), table
+
+
+# ---------------------------------------------------------------- trajectory table
+
+def _trajectory_index(n_seeds, n_basin, replicas, lags):
+    """traj and lag of every row, sorted by (traj, lag): basin runs first, then the seeds."""
+    traj = np.concatenate((
+        -np.arange(n_basin * replicas, 0, -1),
+        np.arange(n_seeds * replicas),
+    )).astype(np.int32)
+    lag = np.concatenate(([0], lags)).astype(np.int16)
+    return np.repeat(traj, lag.size), np.tile(lag, traj.size)
+
+
+def _trajectory_column(tag, name, source, info, workers):
+    """One coordinate on every row of the trajectory table, in table order."""
     beta, h = float(info["attrs"]["beta"]), float(info["attrs"]["h"])
-    n_lags, replicas = len(info["lags"]), info["replicas"]
-    out = paths.cv_file(tag)
+    replicas, n_lags = info["replicas"], len(info["lags"])
+    net = _net(tag, name)
+
+    def evaluate(grids, indices):
+        return coordinates.evaluate(name, grids, beta=beta, h=h, indices=indices, net=net,
+                                    workers=workers)
+
+    def frames(dataset, offset):
+        """Values of every frame of `dataset`, shape (n, replicas, n_lags)."""
+        blocks = []
+        for s, block in trajectories.iter_frames(source, dataset=dataset):
+            n = block.shape[0] * replicas * n_lags
+            indices = offset + s.start * replicas * n_lags + np.arange(n)
+            flat = block.reshape(n, *block.shape[-2:])
+            blocks.append(evaluate(flat, indices).reshape(-1, replicas, n_lags))
+        return np.concatenate(blocks)
+
+    def with_start(start, later):
+        """Rows (trajectory, lag): the start value of each trajectory, then its frames."""
+        later = later.reshape(-1, n_lags)
+        return np.column_stack((np.repeat(start, later.shape[0] // start.size), later))
+
+    seeds = evaluate(trajectories.read_seeds(source), info["seed_index"])
+    all_down = -np.ones((1, *trajectories.read_seeds(source).shape[1:]), dtype=np.int8)
+    basin = with_start(evaluate(all_down, np.array([BASIN_OFFSET - 1])),
+                       frames("basin_frames", BASIN_OFFSET))
+    seeded = with_start(seeds, frames("frames", FRAME_OFFSET))
+    # basin trajectory j has id -(j + 1), so ascending id is descending j
+    return np.concatenate((basin[::-1], seeded)).astype(np.float32).ravel()
+
+
+def build_trajectories(tag, names=coordinates.NAMES, workers=10):
+    """Write the trajectory table of `tag`, adding the coordinates in `names` not yet in it.
+
+    A coordinate is computed on every configuration before the file is
+    rewritten, so an interrupted build resumes at the first missing column.
+
+    Parameters
+    ----------
+    tag : str
+    names : sequence of str
+    workers : int
+        Processes used for FK.
+
+    Returns
+    -------
+    Path of the table.
+    """
+    source = paths.trajectory_file(tag)
+    info = trajectories.read_info(source)
+    out = paths.coordinates_file(tag)
     out.parent.mkdir(parents=True, exist_ok=True)
 
-    with h5py.File(out, "a") as f:
-        if "lags" not in f:
-            f.attrs.update(
-                beta=beta, h=h, L=int(info["attrs"]["L"]),
-                trajectory_file=str(traj_path), training_file=str(paths.training_file(tag)),
-                fk_seed=coordinates.FK_SEED, fk_draws=coordinates.FK_DRAWS,
-            )
-            f["lags"] = info["lags"]
-            f["seed_index"] = info["seed_index"]
-            f["pb/seeds"] = info["seed_attrs"][:, 2]
-            f["pb_err/seeds"] = info["seed_attrs"][:, 3]
-
-        for cv in cvs:
-            if cv in f and f[cv].attrs.get("complete", False):
-                log(f"[{tag}] {cv}: already built")
-                continue
-            net = modellib.load_model(paths.model_file(tag)) if cv == "cnn" else None
-            g = f.require_group(cv)
-            g.attrs["complete"] = False
-
-            seeds = trajectories.read_seeds(traj_path)
-            seed_idx = FK_SEED_OFFSET + info["seed_index"]
-            if "seeds" in g:
-                del g["seeds"]
-            g["seeds"] = _evaluate(cv, seeds, beta, h, seed_idx, net, workers)
-
-            for name, dataset, offset in (("frames", "frames", 0), ("basin", "basin_frames", FK_BASIN_OFFSET)):
-                with h5py.File(traj_path, "r") as t:
-                    shape = t[dataset].shape[:3]
-                d = g.require_dataset(name, shape=shape, dtype="f8")
-                done = g.require_dataset(f"{name}_done", shape=(shape[0],), dtype=bool)
-                for s, frames in trajectories.iter_frames(traj_path, dataset=dataset):
-                    if done[s].all():
-                        continue
-                    n = frames.shape[0] * replicas * n_lags
-                    flat = frames.reshape(n, *frames.shape[-2:])
-                    idx = offset + (s.start * replicas * n_lags) + np.arange(n)
-                    d[s] = _evaluate(cv, flat, beta, h, idx, net, workers).reshape(-1, replicas, n_lags)
-                    done[s] = True
-                log(f"[{tag}] {cv}: {name} done")
-            g.attrs["complete"] = True
+    if out.exists():
+        table = pd.read_parquet(out)
+    else:
+        with h5py.File(source, "r") as f:
+            n_basin = f["basin_frames"].shape[0]
+        traj, lag = _trajectory_index(info["n_seeds"], n_basin, info["replicas"], info["lags"])
+        table = pd.DataFrame({
+            "beta": np.float32(info["attrs"]["beta"]),
+            "h": np.float32(info["attrs"]["h"]),
+            "traj": traj,
+            "lag": lag,
+        })
+    for name in names:
+        if name in table:
+            continue
+        table[name] = _trajectory_column(tag, name, source, info, workers)
+        table.to_parquet(out, index=False)
+        logger.info("[%s] trajectories: %s done", tag, name)
     return out
 
 
-def update_master(log=print):
-    """Rewrite database.hdf5: a conditions table and a link to each existing CV file."""
-    master = paths.master_file()
-    master.parent.mkdir(parents=True, exist_ok=True)
-    rows = []
-    with h5py.File(master, "w") as f:
-        for c in conditions.load_conditions():
-            p = paths.cv_file(c.tag)
-            if not p.exists():
-                continue
-            f[c.tag] = h5py.ExternalLink(p.name, "/")
-            with h5py.File(p, "r") as cvf:
-                built = [cv for cv in CVS if cv in cvf and cvf[cv].attrs.get("complete", False)]
-            rows.append((c.beta, c.h, c.lgcs_qB, c.fk_qB, ",".join(built)))
-        table = np.array(
-            [(b, h, ql, qf, cv.encode()) for b, h, ql, qf, cv in rows],
-            dtype=[("beta", "f8"), ("h", "f8"), ("lgcs_qB", "f8"), ("fk_qB", "f8"), ("cvs", "S64")],
-        )
-        f["conditions"] = table
-    log(f"master file lists {len(rows)} conditions: {master}")
-    return master
-
-
-def read_attrs(tag):
-    """Return the attrs of cvs_{tag}.hdf5 (beta, h, L, source files, FK settings)."""
-    with h5py.File(paths.cv_file(tag), "r") as f:
-        return dict(f.attrs)
-
-
-def read_cv(tag, cv):
-    """Return lags and the seed, frame and basin values of one CV.
+def read_trajectories(tag, name):
+    """One coordinate along every trajectory of `tag`.
 
     Returns
     -------
-    dict with lags (n_lags,), seeds (n_seeds,), frames (n_seeds, replicas, n_lags)
-    and basin (nsms, replicas, n_lags); basin is absent for pb and pb_err.
+    lags : numpy.ndarray of int, shape (n_lags + 1,), starting with 0
+    seeded : numpy.ndarray, shape (n_seeds * replicas, n_lags + 1)
+        Trajectories started from the seeds, in order of traj.
+    basin : numpy.ndarray, shape (n_basin * replicas, n_lags + 1)
+        Trajectories started from the all-down grid.
     """
-    with h5py.File(paths.cv_file(tag), "r") as f:
-        g = f[cv]
-        if "frames" in g and not g.attrs.get("complete", False):
-            raise ValueError(f"CV {cv!r} of {tag} is incomplete: rerun the database build")
-        out = {"lags": f["lags"][()]}
-        for name in ("seeds", "frames", "basin"):
-            if name in g:
-                out[name] = g[name][()]
-        return out
+    table = pd.read_parquet(paths.coordinates_file(tag), columns=["traj", "lag", name])
+    n_lags = int((table["traj"] == table["traj"].iloc[0]).sum())
+    values = table[name].to_numpy().reshape(-1, n_lags)
+    is_basin = table["traj"].to_numpy().reshape(-1, n_lags)[:, 0] < 0
+    return table["lag"].to_numpy()[:n_lags].astype(int), values[~is_basin], values[is_basin]
