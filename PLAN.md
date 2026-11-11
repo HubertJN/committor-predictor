@@ -283,6 +283,22 @@ Training changes, done 2026-11-11 (the split and the merged layer in stage 4b):
 
 Still open:
 
+- Training efficiency (agreed 2026-11-11), to try after the full run frees the GPU and before
+  retraining. Every current model reached its best validation loss in the last 20 of 128
+  epochs (105 to 127), so with a constant learning rate they were still improving.
+  1. Learning-rate schedule (cosine or OneCycle) in place of the constant 1e-3, aiming for an
+     equal or lower validation loss in fewer epochs.
+  2. Mixed precision in training (`torch.autocast`, bf16 or fp16 with a `GradScaler`);
+     inference already uses it.
+  3. `torch.compile` of the network, to fuse the circular padding, SiLU and residual adds
+     around each convolution. Check it works on this torch version and what it gains.
+  4. A random lattice symmetry per grid per batch in place of the 8 stored copies; an epoch
+     becomes one pass over the unique grids (8x fewer steps), so the epoch count and the
+     schedule (item 1) are set together.
+  Check on one condition (0.550_0.070): epoch time and peak memory, the loss curves and the
+  best validation loss against the current training, and the test-set fidelity. Items 1 and 4
+  change the results, so they are decided before the 21 models are retrained. Items 2 and 3
+  should change them only within noise.
 - Consider a group-equivariant CNN for the 8 lattice symmetries in place of the 8x augmentation.
 
 After retraining, in order: rebuild the `cnn` column of both tables for every condition
