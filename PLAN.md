@@ -1,262 +1,249 @@
-# src/committor/training_data.py
+# Cleanup plan
+
+Aim: a small package that takes GASP output to a fidelity ladder of coordinates. Each
+coordinate gets a committor-fidelity score and an MSM nucleation rate compared with brute
+force. No legacy code, no backwards compatibility, one data source, one script per figure.
+Acceptance is by looking at the figures; numbers may differ from the old manuscript.
+
+## Decisions
+
+| Topic | Decision |
+|---|---|
+| Branch | `rewrite-cleanup`, in `committor-predictor-cleanup` |
+| Trajectories | The regenerated 2,600-seed set (100 runs, uniform fraction 0.7), all 21 conditions |
+| Conditions | All 21 are analysed and plotted. No exclusion list |
+| Coordinates | `cnn`, `lgcs`, `fk`, `magnetisation`, `neg_energy` |
+| CNN | The 21 existing checkpoints are kept. Model keys, data subset and split are frozen |
+| Training subset | Uniform in p_B, drawn at random within each p_B bin. It is never stratified on LGCS, now or after retraining: that would bias the test-set fidelity of `lgcs` and `fk` |
+| FK | Periodic boundaries, mean largest cluster over 8 bond draws |
+| Energy | `neg_energy` = -(bond energy - h * magnetisation) per site, so it is higher in the stable phase |
+| MSM counts | Unweighted. `seed_weight` in the trajectory files is not read |
+| Lag | Shortest lag on a plateau of the slowest implied timescale (threshold 0.1). No published-lag table |
+| States | 40 for `cnn`, 20 for every other coordinate |
+| Data | One git-ignored `data/` folder. Symlinks for now, real files at the end (stage 9) |
+| Figures kept | nucleation rates, rate table, conditional committor, fidelity ladder, lag sensitivity, ITS and rate against lag, ITS diagnostic, transition path time, MLE fit, parameter search, saliency |
+| Figures dropped | cluster percolation, committor scatter, diff fraction, rate differences (the rate table covers it) |
+| Saliency examples | The two test configurations with nearly equal LGCS whose committors differ most |
+
+Consequences for the manuscript: "32 FK cluster calculations" becomes 8; the black exclusion
+box and Section S8 (percolation) go; the sigmoid mapping goes.
+
+## Rules for every stage
+
+- One commit per stage, after the stated check passes and the listed output has been looked at.
+- A stage does not start until the previous one is approved.
+- `ruff check` passes before each commit.
+- Nothing is read from outside this directory except through the `data/` and `models/` symlinks.
+
+## Stage 1: strip and set up
+
+Everything here, and in every later stage, happens in
+`/tmp/phunsc/ising/committor-predictor-cleanup` on the `rewrite-cleanup` branch. The old
+`committor-predictor` directory is only read (through the symlinks below) and is never
+edited, committed to or deleted from.
+
+Remove: `legacy/`, `config/published_lags.csv`, `src/committor/sigmoid.py`,
+`scripts/fk_basin_bounds.py`, `scripts/figures/cluster_check.py`,
+`scripts/figures/committor_scatter.py`, `scripts/figures/diff_fraction.py`,
+`scripts/figures/rate_differences.py`. Keep `legacy/parameter_search.csv` by moving it to
+`config/parameter_search.csv` (the result of the architecture scan, which is not rerun).
+
+`paths.py`: one root for inputs, `data/` (`COMMITTOR_DATA` overrides it), with
+`data/training/`, `data/trajectories/`, `data/nucleation/`, `data/transition_paths.npz`.
+`models/` and `results/` stay in the repo. Drop the four separate environment variables.
+
+Symlinks (temporary, removed in stage 9):
+
+| Link | Target |
+|---|---|
+| `data/training` | `../committor-predictor/data/training` |
+| `data/trajectories` | `../msm_f07_r100/trajectories` |
+| `data/nucleation` | `../GPU_2DIsing/data/nucleation` |
+| `data/transition_paths.npz` | `../GPU_2DIsing/committor-predictor/figures/revision_tpt_data.npz` |
+| `models` | `../committor-predictor/models` |
+
+`config/conditions.csv`: columns `beta, h, regime, lgcs_qB` only. The other stable-basin
+bounds are derived (stage 6). `pyproject.toml`: add `pandas`, `pyarrow`; remove `pyyaml`,
+`scikit-learn`.
+
+Check: the package imports; a one-off listing shows all 21 training, trajectory, nucleation
+and model files resolve.
+
+## Stage 2: readers
+
+- `grids.py`: remove `pack`. `unpack` uses `count=L*L`, converts in place, and raises
+  `ValueError` if the packed width is not `ceil(L*L/8)`.
+- `training_data.py`: `read_attrs` returns a `DataFrame`. `load_test_set` returns
+  `(grids, table)`. `uniform_subset` and `split` are **not** changed: the frozen checkpoints
+  were trained on this subset and split, and the fidelity scores need the same held-out test set.
+- `trajectories.py`: block size from the file's `nsms` attribute. `seed_weight` is not read.
+- `brute_force.py`: unchanged apart from the path.
+
+Check: the test-set rows of every condition are identical to those from the `rewrite` branch.
+
+## Stage 3: coordinates
+
+`clusters.py` becomes `coordinates.py`.
+
+- `lgcs` and `fk` share one numba kernel: the largest component of the up-up bonds, each kept
+  with probability p (p = 1 for `lgcs`, p = 1 - exp(-2 beta) for `fk`). Periodic boundaries.
+- `fk`: 8 draws; seeded by `default_rng([seed, index, draw])`; the `h` argument goes.
+- `magnetisation(grids)`: mean spin.
+- `neg_energy(grids, h)`: -(bond energy - h * magnetisation) per site, bonds by `np.roll`
+  (GASP: H = -sum s_i s_j - h sum s_i, J = 1).
+- One entry point, `coordinates.evaluate(name, grids, ...)`, used by the table build.
+
+Check: `lgcs` and `magnetisation` equal the columns GASP stored in the training attrs, exactly,
+for one condition. Timing of each coordinate on 10,000 grids is reported.
+
+## Stage 4: CNN
+
+- `model.py`: architecture and state-dict keys unchanged. Add docstrings and
+  `from_checkpoint`; try `weights_only=True` on a real checkpoint.
+- `training.py`, `scripts/train.py`: tidy without changing what is computed: `logging` in
+  place of `log=print`, history as a `DataFrame` written to CSV on every run, `augment`
+  returns the labels too, the B023 fix. The batching, optimiser and loss stay as they are.
+- `scripts/parameter_search.py` uses `from_checkpoint`.
 
-## read_attrs
+Check: all 21 checkpoints load, and a table of test-set RMSE per condition is printed
+(expected about 0.01 to 0.02). Two epochs of training give the same losses as the `rewrite` branch.
 
-Return a `pandas.DataFrame` (columns `ATTR_COLUMNS`) instead of a dict of 1D arrays.
+## Stage 5: labelled set and coordinate tables
 
-## uniform_subset
+This stage turns GASP's files into the two datasets everything downstream reads. Grids stay
+in HDF5; numbers go in tables with one row per configuration and one column per coordinate.
+`database.py` is rewritten around them, and `scripts/build_database.py` builds them.
 
-Rewrite with pandas: `pd.cut` the p_B values into bins (last bin closed at 1.0), then
-`groupby("bin").sample(n=k, random_state=rng)` with `k` capped at the smallest group.
-Bit-for-bit reproducibility with the old row selection is not required, only the same
-behaviour: equal counts per p_B bin, bins smaller than `k` give all their rows.
+### 5a. Labelled set (the configurations with a brute-force committor)
 
-Within each p_B bin, stratify on `lgcs` instead of drawing at random: sort the bin's rows by
-`lgcs` and take `k` evenly spaced ranks (`np.linspace` over the sorted positions), so the
-selection spreads over the whole cluster-size range. This replaces the random draw, so the
-subset is deterministic and no random seed is needed.
+GASP's training file holds the grids and four attributes (magnetisation, LGCS, p_B, its
+error) in one HDF5 file. It is converted, once per condition, into a pair in `results/labelled/`:
 
-## split
+- `grids_{tag}.hdf5`: dataset `grids`, int8 +-1, shape (n, L, L), gzip-compressed, with
+  attributes `L`, `beta`, `h`. Every row of the GASP file, in the same order. Nothing else.
+- `labelled_{tag}.csv`: one row per grid, row-aligned with the HDF5 file. Columns `row`
+  (position in both files), `pb`, `pb_err` (the target and its error), then one column per
+  coordinate: `cnn`, `lgcs`, `fk`, `magnetisation`, `neg_energy`. Only the grids, `pb` and
+  `pb_err` are taken from GASP; every other column is computed here.
 
-Replace the hand-written permutation with two sklearn `train_test_split` calls (test first,
-then validation out of the rest), stratified on the p_B bin. `split` takes the subset's p_B
-values and does its own binning (`pd.cut`, same bins as `uniform_subset`), so each of the
-60/20/20 parts has equal counts per bin. The signature changes from `split(n)` to take p_B.
-Drop the `math` import. `load_test_set` keeps using the test positions as `pos`.
+The train/valid/test split is not stored. It is a function of `pb` alone
+(`training_data.uniform_subset` then `split`, fixed seed), so `training_data.split_labels(pb)`
+returns it as a Series (train, valid, test, or empty) whenever a reader needs it.
 
-## load_test_set
+About 11,200 rows per condition, so CSV is small and opens anywhere. The table alone is
+enough to train a model on tabulated data (coordinates in, `pb` out), and `split_labels`
+gives it the same train/valid/test rows as the CNN; the grids file is only needed by models that see the spins.
 
-Return pandas for the labels, but not for the grids. The scalar columns (`pb`, `pb_exact`,
-`pb_err`, `lgcs`, `pos`) go in a `DataFrame`, one row per test grid. The grids (64x64 spins,
-512 bytes packed each) stay a separate `numpy` array of shape (n, L, L), row-aligned with the
-DataFrame, because a DataFrame cell holding a 2D array is slow and awkward and torch and
-numba need a stacked array anyway. Return them as a pair, `(grids, table)`. Update the
-callers that index the old dict: `scripts/figures/committor_scatter.py`,
-`scripts/figures/diff_fraction.py`, `scripts/figures/conditional_committor.py`.
-
-# src/committor/grids.py
-
-## pack
-
-Remove. Nothing in `src/` or `scripts/` calls it (GASP does the packing).
-
-## unpack
-
-Avoid the temporaries: `np.unpackbits(packed, axis=-1, count=L * L, bitorder="little")`, then
-`view(np.int8)` and convert to +-1 in place (`*= 2`, `-= 1`), then reshape. `count=` replaces
-the `[..., : L * L]` slice.
-
-Check `packed.shape[-1] == ceil(L * L / 8)` and raise a `ValueError` on mismatch, instead of a
-confusing reshape error or silently wrong grids.
-
-Update the module docstring: it no longer describes `pack`.
-
-# src/committor/model.py
-
-Backwards compatibility with existing checkpoints is dropped on the `rewrite-cleanup` branch.
-Trained models must be retrained (about 3 h per condition) once the architecture keys change.
-
-## ResidualCNNLayer
-
-Replace `block1` and `block2` (the same `Sequential(SiLU, Conv2d)` twice) with a single
-`nn.Sequential(SiLU, conv, SiLU, conv)`. This changes the state-dict keys. Add a one-line
-docstring (what it computes, shapes in and out).
-
-## ResidualLinearLayer, CNN
-
-Add a one-line docstring to each. Drop the module docstring's warning that attribute names
-must not change, since checkpoints are no longer kept compatible. Attributes can be renamed
-freely.
-
-## load_model
-
-Split into `from_checkpoint(checkpoint, device)`, which builds the `CNN` from the saved sizes,
-loads the weights and sets eval mode, and `load_model(path, device)`, which loads the file and
-calls it. Use `from_checkpoint` in `scripts/parameter_search.py:57-60`, which rebuilds a model
-by hand.
-
-Try `torch.load(..., weights_only=True)`. The checkpoints are plain dicts of tensors and
-numbers. Test on one real checkpoint before switching.
-
-# src/committor/training.py
-
-## load_labelled
-
-Use the pandas `read_attrs` DataFrame. Pass `attrs["pb"].to_numpy()` to `uniform_subset`,
-select rows with `.iloc[rows]` / `.to_numpy()` instead of `attrs["pb"][rows]`, and call `split`
-with the p_B of the subset (its signature changes, see training_data.py). Grids stay a separate
-int8 `numpy` array.
-
-Open: keep the `dict` return, or return `(grids, table)` to match `load_test_set`.
-
-## augment
-
-Take and return the labels too: `augment(x, y)` returns `(x8, y8)` with the labels repeated in
-the same order as the grids, so the layout is defined in one place. Remove the separate
-`y_train.repeat(8, 1)` in `train`.
-
-## batches
-
-Remove the function and use a `torch.utils.data.DataLoader(TensorDataset(x_train, y_train),
-batch_size=batch_size, shuffle=True)` inline in `train`, in place of the `batches(...)` loop.
-Seed it with a `torch.Generator` from `seed` so the batch order stays tied to `seed`, and drop
-the `np.random.default_rng` that only fed `batches`. Use `drop_last=True`, so no epoch ends on a
-small batch that gives a noisy step; the dropped rows differ each epoch because of the shuffle.
-Divide the epoch's training loss by the number of rows actually used, not `len(x_train)`.
-
-## optimizer
-
-Remove the function and build the optimiser inline in `train`:
-`torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=weight_decay)`. One parameter group,
-one decay. The split into decayed and non-decayed parameters is dropped: its `"bn"` test never
-matched this model's names, and it was never tested whether the split helps. Remove the "bn" /
-"bias" wording from the module docstring.
-
-## _mean_loss
-
-Remove the function. Evaluate the validation set with a second `DataLoader`
-(`TensorDataset(x_valid, y_valid)`, `batch_size=batch_size`, `shuffle=False`) under
-`torch.no_grad()`, with a summed loss, `nn.SmoothL1Loss(reduction="sum")`, and divide the total
-by `len(x_valid)`. Do not use `drop_last` here, so every validation row is counted.
-
-Use the same summed loss for training. Call `.backward()` on `loss / len(xb)`, the batch mean,
-so the gradients keep their scale and the learning rate is unchanged. Add the unscaled summed
-loss to the epoch total and divide by the rows used that epoch (this is what the `batches`
-entry needs for `drop_last`).
-
-## train
-
-- `history`: build a list of row dicts (`{"epoch": ..., "train_loss": ..., "val_loss": ...}`)
-  and return `pd.DataFrame(history)`, one row per epoch. This replaces the dict of arrays and
-  the `zip(history, (...))` loop. Update the docstring and the callers of `train`
-  (`scripts/train.py`, `scripts/parameter_search.py`).
-- Epoch loss: accumulate the loss as a tensor (`total += loss.detach()`) and call `.item()`
-  once per epoch, not on every step.
-- Logging: replace the `log=print` parameter with the `logging` module (a module logger in
-  `training.py`, `logger.info(...)` for the epoch lines). No tag handling inside `training.py`.
-- `checkpoint` is left as it is for now.
-
-# scripts/train.py
-
-- Fix B023 by binding the loop variable with a default argument:
-  `def save_periodic(epoch, net, val_loss, best, checkpoints=checkpoints):`.
-- Logging: call `logging.basicConfig` once in `main`. Log a header line with the tag before each
-  `train` call (conditions run one after another, so the lines after it belong to that tag), and
-  drop the `log=lambda ...` argument. The epoch lines carry no tag. Convert the script's other
-  `print(f"[{tag}] ...")` messages to `logging` the same way, keeping the tag in the text.
-- `np.savez(checkpoints / "loss_history.npz", **history)` no longer works once `history` is a
-  DataFrame. Use `history.to_csv(checkpoints / "loss_history.csv", index=False)`. Check that
-  nothing else reads `loss_history.npz`.
-- Always save the history when training finishes, not only with `--save-interval`: create
-  `checkpoints` (`mkdir(parents=True, exist_ok=True)`) and write the CSV unconditionally.
-- Remove the `import numpy as np`, which is only used by `np.savez` (ruff F401 once it goes).
-- Update the module docstring: the history is written to `models/{tag}/` as a CSV on every run.
-
-# src/committor/clusters.py -> coordinates.py
-
-Rename the module to `coordinates.py`. It stays the place where coordinates are computed from
-grids, and `database.py` calls it to build the database. Update the imports in `database.py`,
-`scripts/fk_basin_bounds.py`, `scripts/figures/diff_fraction.py`,
-`scripts/figures/conditional_committor.py`, `scripts/figures/committor_scatter.py`, and the
-module list in `README.md`. Rewrite the module docstring for coordinates in general.
-
-## magnetisation, energy (new)
-
-Add `magnetisation(grids)` and `energy(grids, ...)`, vectorised over (n, L, L) with `numpy`
-(`grids.mean(axis=(1, 2))`; `np.roll` for the periodic nearest-neighbour bonds). Check GASP's
-Hamiltonian first (sign, J, per site or total, how h enters) so the energy matches its
-convention. Add both to `database.CVS` and to `database._evaluate`, and update the CV list in
-the `database.py` docstring.
-
-## lgcs, fk, FK helpers (simplify)
-
-- One shared helper: the largest component of the up-up bonds, kept with probability p. `lgcs`
-  is the p = 1 case and `fk` the p = 1 - exp(-2 beta) case. Remove `_largest_cluster_periodic`,
-  `_find` and `_largest_component` (the hand-written numba union-find).
-- Build the components with `scipy.sparse.csgraph.connected_components` on the bond graph
-  (bonds via `np.roll`, so the boundaries stay periodic), then take the largest with
-  `np.bincount`. Benchmark first against the numba version on a real trajectory file. If it is
-  much slower, batch many grids into one block-diagonal graph, or keep a smaller numba kernel.
-- Seeding: `np.random.default_rng([seed, index, draw])`. Remove `_draw_seed`, and the `h`
-  parameter of `fk` and `fk_parallel` (it only entered the seeds), and the `h` argument at the
-  call sites. `database.py` keeps its global frame indices and offsets.
-- Parallelism: use `joblib.Parallel` for `fk_parallel`, and remove `_fk_chunk` and the
-  `ProcessPoolExecutor` code. Or numba `prange`, if the kernel stays in numba.
-- Default redraws: `FK_DRAWS` goes from 32 to 8. The draw noise in each frame's `fk` value grows
-  by about 2x (it scales as 1/sqrt(draws)), and the cost drops by 4x. `database.build` skips a CV
-  already marked complete, so existing `cvs_{tag}.hdf5` files keep their 32-draw `fk` until it is
-  rebuilt; the file's `fk_draws` attribute records which one it has.
-- Verification: the new `lgcs` must equal the `lgcs` column that GASP stores in the training
-  attrs, exactly, on a real training file. For `fk`, compare means and distributions with the
-  old version, not exact values.
-
-# src/committor/database.py
-
-Replace the per-condition HDF5 files and the master file with one pandas table per condition,
-stored as Parquet. GASP's trajectory files (`../GASP/tools/generate_msm_trajectories.py`) stay
-the source of the grids. Nothing else in the repo reads `database.hdf5`; confirm that nothing
-outside it does.
-
-## Table layout
-
-One row per configuration. Columns: `beta`, `h`, `traj`, `lag`, then one column per coordinate
-(`cnn`, `lgcs`, `fk`, `magnetisation`, `energy`, ...).
-- `traj` is one id per trajectory, `seed * replicas + replica`, with `seed` the seed's position
-  in the GASP file. Trajectory ids from the all-down basin runs are negative (-1, -2, ...).
-- `lag` is in sweeps. Lag 0 is the starting configuration: compute its coordinates once per
-  seed and copy them onto each replica's rows, so every trajectory is self-contained. The basin
-  trajectories get a lag 0 row too (the all-down grid).
-- Sort by `(traj, lag)` and fill every lag for every trajectory, so a coordinate column
-  reshapes into an array `(n_traj, n_lags + 1)`.
-- No `kind`, `seed`, `pb` or `pb_err` columns. p_B stays in the training file.
-- Dtypes: float32 coordinates, small integer types for `traj` and `lag`.
-
-## Storage
-
-- One Parquet file per condition, `coordinates_{tag}.parquet` (`paths.py` gets the file name),
-  read with `pd.read_parquet(path, columns=[...])` for the columns needed and combined with
-  `pd.concat` when several conditions are wanted. Add `pyarrow` to `pyproject.toml`.
-- Adding a coordinate: read the file, add the column, write it again.
-
-## build
-
-Rewrite as: read the GASP trajectory file, build the (beta, h, traj, lag) frame, evaluate each
-requested coordinate not already a column, write the file. Resume is per column: a column that
-exists is done, and a coordinate is computed in full before it is written. Use `coordinates.py`
-for the values and keep the global frame index for the FK seeding. Read the block size from the
-file's `nsms` attribute, not the hardcoded `block=26` in `trajectories.iter_frames`.
-Split the work into small functions: building the frame, evaluating a coordinate.
-
-## Remove
-
-`update_master`, `read_attrs`, `read_cv`, the `complete` and `*_done` flags, and
-`paths.master_file`, `paths.cv_file` (replaced by the Parquet path). `scripts/build_database.py`
-loses its `update_master()` call and gets the new coordinate names in `--cvs`.
-
-## Readers in analysis.py
-
-`analysis.counts` reads one coordinate column and reshapes it to `(n_traj, n_lags + 1)`.
-Seeded trajectories are `traj >= 0`; the basin values at `msm.BASIN_LAG` come from `traj < 0`.
-`analysis.run` takes `L` from `training_data.read_header(path)["L"]` instead of
-`database.read_attrs`, which gives `read_header` a caller.
-
-## msm.counts_from_values
-
-Take the `(n_traj, n_lags + 1)` array instead of separate seed and frame arrays: the start is
-`[:, 0]`, the later lags are `[:, 1:]`, and the `np.repeat` over replicas goes. Check what
-`merge_empty_states` needs from the start values, since each seed is now repeated once per
-replica.
-
-# Notes for later
-
-Consider dtypes for PyTorch. The grids are effectively binary (+-1), so int8 in memory, a
-`dtype` argument on `unpack` / `read_grids`, or a smaller or packed representation up to the
-model input could all save memory. Check where `training.py` and `model.py` convert to float.
-
-Look into the memory of the augmented training set. 8 x 60% of the grids as float32 on the GPU
-is about 790 MB. Keeping them as int8 and converting each batch would use a quarter of that.
-
-Consider an equivariant CNN (for example a group-equivariant network for the square lattice's
-8 symmetries, with the translations kept by circular padding) in place of the 8x augmentation.
-That would put the symmetry in the model, remove the augmented copies and `augment`, and need
-retraining and probably a new dependency.
+Steps: read the GASP file; write the grids file; evaluate each coordinate on every grid (`cnn` from the
+condition's checkpoint); write the CSV. A coordinate already in the CSV is not recomputed.
+
+From here on, `training.load_labelled`, `training_data.load_test_set`, fidelity (stage 7),
+the stable-basin bounds (stage 6) and the saliency selection (stage 8c) read this pair and
+take their rows from `split_labels`. The GASP training file is read only by this conversion.
+
+### 5b. Trajectory table (the configurations the MSM counts)
+
+GASP's trajectory file holds, for each of 2,600 seeds, 128 replicas saved at 11 lags, plus
+the all-down basin runs: about 3.7 million grids per condition. The grids stay there. The
+coordinates of every one of them go in `results/coordinates/trajectories_{tag}.parquet`
+(Parquet because of the size):
+
+- Columns `beta`, `h`, `traj`, `lag`, then one per coordinate (float32).
+- `traj = seed * replicas + replica`; the basin runs have negative ids (-1, -2, ...).
+- `lag` in sweeps. Lag 0 is the starting configuration: its coordinates are computed once
+  per seed and copied onto each replica (basin runs: the all-down grid).
+- Sorted by `(traj, lag)` with every lag present, so a column reshapes to
+  `(n_traj, n_lags + 1)`, which is what the MSM count needs.
+- No p_B here: the seeds' committors are in the labelled table.
+
+Steps: read the trajectory file's header; build the `(beta, h, traj, lag)` frame; for each
+requested coordinate not yet a column, read the grids in blocks of `nsms` seeds, evaluate,
+and add the column; write the file. A coordinate is computed in full before it is written,
+so an interrupted build resumes at the next missing column. FK draws are seeded by a global
+frame index, so the values do not depend on how the work was split.
+
+### Removed
+
+The per-condition `cvs_{tag}.hdf5` files, `database.hdf5` and `update_master`, the
+`complete` and `*_done` flags, `read_cv`, `read_attrs`.
+
+### Check
+
+For one condition: `lgcs` in both tables equals the existing values exactly (GASP's stored
+column; the existing 2,600-seed HDF5 database), `cnn` agrees to float32, and the grids file round-trips against the GASP file. You look at the head of
+both tables. Then the full build for 21 conditions runs in the background (about 8 hours,
+mostly FK on the trajectory frames).
+
+## Stage 6: bounds, MSM and rates
+
+- Parent bound q_A: the 0.85 quantile of the coordinate 8 sweeps after an all-down start
+  (floor 0.01 for `cnn`), as now.
+- Stable bound q_B: `cnn` 0.995; `lgcs` from `conditions.csv`; `fk` and `magnetisation` the
+  mean of the coordinate over the labelled table's configurations with LGCS within 10% of `lgcs_qB`
+  (straight-line fit when fewer than 20); `neg_energy` the 0.15 quantile over trajectory
+  frames with LGCS above 0.5 L^2. All bounds are written to `results/msm/bounds.csv`.
+- `msm.py`: `counts_from_values` takes the `(n_traj, n_lags + 1)` array. Remove `pi_first`,
+  `pi_last` and the published-lag notes.
+- `analysis.py`, `scripts/run_msm.py`: read the Parquet table; L from the training header.
+
+Expected: `neg_energy` puts near-critical configurations inside the parent state, so its rate
+should be poor. That is the bottom rung, not a bug.
+
+Check: a rate table for five coordinates and 21 conditions. `cnn` and `lgcs` should be close
+to the 3 November table (geometric means about 1.04 and 1.01).
+
+## Stage 7: fidelity
+
+`fidelity.py` reads the test rows (`split_labels`) of `labelled_{tag}.csv` and gives, for each coordinate,
+the conditional mean and standard deviation of p_B in 20 equal-occupancy bins, eta^2, omega^2
+and the residual scatter. One summary CSV, `results/tables/fidelity.csv`.
+
+Check: `cnn` and `lgcs` medians close to 0.996 / 0.018 and 0.993 / 0.026 (same test set and models).
+
+## Stage 8: figures and tables
+
+One script per output, no `--source`, no imports between scripts. Shared styles and loaders
+(markers, regime colours, reading rates and fidelity) go in `src/committor/plotting.py`.
+Three commits, each after you have looked at the figures:
+
+- 8a, ladder: `nucleation.py`, `rate_table.py`, `conditional_committor.py`, `fidelity_ladder.py`
+  (rate error against residual scatter, and rate against selected lag).
+- 8b, lag: `lagtime.py` (ITS and rate against lag), `its_diagnostic.py`, `transition_path_time.py`.
+- 8c, supplement: `mle.py`, `parameter_search.py`, `saliency.py` (same-LGCS pair; reports the
+  true and predicted committor only).
+
+## Stage 9: full run, README, data
+
+- `README.md`: layout and the pipeline, start to finish.
+- A clean run from the tables to every figure.
+- Replace the symlinks with the real files (about 40 GB moved into `data/` and `models/`),
+  after confirming with you.
+- Reduce this file to the "Later" section below.
+
+## Later: training changes and retraining
+
+Not part of stages 1 to 9. These change what training computes or which configurations are
+held out, so they come as one batch followed by retraining all 21 models (about 3 h each on
+the RTX A2000, about 63 GPU-hours in total; either left running locally or sent to the GPU
+cluster). `scripts/train.py --all` is the only command the cluster needs, with `data/training`
+copied over (the training files, not the trajectories).
+
+Changes, from the earlier plan:
+
+- `training_data.uniform_subset`: rewrite with pandas (`pd.cut` into p_B bins, equal counts
+  per bin, rows drawn at random within a bin). No stratification on `lgcs` (see Decisions).
+- `training_data.split`: two `train_test_split` calls stratified on the p_B bin, so each of
+  the 60/20/20 parts has equal counts per bin. The signature takes p_B.
+- `training.py`: `DataLoader` with `drop_last=True` for the training batches, seeded by a
+  `torch.Generator`; a second loader for validation; summed `SmoothL1Loss` with the batch
+  mean used for `.backward()`; one AdamW parameter group with a single weight decay.
+- `model.ResidualCNNLayer`: merge `block1` and `block2` into one `Sequential`. This changes
+  the state-dict keys, so old checkpoints stop loading.
+- Memory: keep grids as int8 up to the batch and convert each batch to float32 (the augmented
+  training set is about 790 MB as float32 on the GPU).
+- Consider a group-equivariant CNN for the 8 lattice symmetries in place of the 8x augmentation.
+
+After retraining, in order: rebuild the `cnn` column of both tables for every condition
+(stage 5), rerun the MSMs for `cnn` (stage 6),
+recompute fidelity for every coordinate because the test set has changed (stage 7), and
+redraw the figures (stage 8). The other coordinate columns and their MSMs are unaffected.
