@@ -5,8 +5,9 @@ convolutions use circular padding, so the prediction respects the periodic
 boundaries; global average pooling makes it translation invariant.
 
 Checkpoints are dicts with model_state_dict, channels, num_cnn_layers and
-num_fc_layers (plus epoch and val_loss); the attribute names of the modules
-below must not change or old checkpoints stop loading.
+num_fc_layers (plus epoch and val_loss). The trained models in models/ are
+kept, so the attribute names of the modules below, which are the keys of the
+state dict, must not change.
 """
 
 import numpy as np
@@ -19,6 +20,8 @@ def default_device():
 
 
 class ResidualCNNLayer(nn.Module):
+    """x + conv(SiLU(conv(SiLU(x)))) with 3x3 circular convolutions; (n, C, L, L) in and out."""
+
     def __init__(self, channels):
         super().__init__()
         self.block1 = nn.Sequential(
@@ -35,6 +38,8 @@ class ResidualCNNLayer(nn.Module):
 
 
 class ResidualLinearLayer(nn.Module):
+    """x + dropout(SiLU(linear(x))); (n, C) in and out."""
+
     def __init__(self, channels):
         super().__init__()
         self.block = nn.Sequential(nn.Linear(channels, channels), nn.SiLU(), nn.Dropout(0.2))
@@ -44,6 +49,13 @@ class ResidualLinearLayer(nn.Module):
 
 
 class CNN(nn.Module):
+    """Committor of a grid: (n, 1, L, L) spins in, (n, 1) values in (0, 1) out.
+
+    A 3x3 convolution with batch norm, num_cnn_layers residual convolution
+    layers, a mean over all sites, num_fc_layers residual linear layers and a
+    sigmoid output.
+    """
+
     def __init__(self, channels=64, num_cnn_layers=3, num_fc_layers=2):
         super().__init__()
         self.init_conv = nn.Sequential(
@@ -66,12 +78,13 @@ class CNN(nn.Module):
         return torch.sigmoid(self.out(x))
 
 
-def load_model(path, device=None):
-    """Load a checkpoint into a CNN in eval mode.
+def from_checkpoint(checkpoint, device=None):
+    """Build the CNN of a checkpoint dict, with its weights, in eval mode.
 
     Parameters
     ----------
-    path : str or Path
+    checkpoint : dict
+        As written by committor.training.checkpoint.
     device : str, optional
         Default cuda if available, else cpu.
 
@@ -80,7 +93,6 @@ def load_model(path, device=None):
     CNN
     """
     device = device or default_device()
-    checkpoint = torch.load(path, map_location=device, weights_only=False)
     model = CNN(
         channels=checkpoint["channels"],
         num_cnn_layers=checkpoint["num_cnn_layers"],
@@ -89,6 +101,17 @@ def load_model(path, device=None):
     model.load_state_dict(checkpoint["model_state_dict"])
     model.eval()
     return model
+
+
+def load_model(path, device=None):
+    """Load a checkpoint file into a CNN in eval mode (see from_checkpoint).
+
+    The file is unpickled in full (weights_only=False): the checkpoints hold
+    numpy scalars, which the weights-only loader rejects. Load only files
+    written by committor.training.
+    """
+    device = device or default_device()
+    return from_checkpoint(torch.load(path, map_location=device, weights_only=False), device)
 
 
 @torch.no_grad()

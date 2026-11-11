@@ -105,7 +105,8 @@ for one condition. Timing of each coordinate on 10,000 grids is reported.
 ## Stage 4: CNN
 
 - `model.py`: architecture and state-dict keys unchanged. Add docstrings and
-  `from_checkpoint`; try `weights_only=True` on a real checkpoint.
+  `from_checkpoint`. `weights_only=True` was tried and does not work: the checkpoints hold
+  a numpy scalar (`val_loss`), so they are still unpickled in full.
 - `training.py`, `scripts/train.py`: tidy without changing what is computed: `logging` in
   place of `log=print`, history as a `DataFrame` written to CSV on every run, `augment`
   returns the labels too, the B023 fix. The batching, optimiser and loss stay as they are.

@@ -54,9 +54,7 @@ def main():
                              device=args.device)
     elapsed = time.perf_counter() - start
 
-    net = model.CNN(channels, cnn_layers, fc_layers)
-    net.load_state_dict(best["model_state_dict"])
-    net.eval()
+    net = model.from_checkpoint(best, args.device)
     pred = model.predict(net, data["grids"][data["valid"]])
     rmse = float(np.sqrt(np.mean((pred - data["pb"][data["valid"]]) ** 2)))
     params = sum(t.numel() for t in net.parameters() if t.requires_grad)

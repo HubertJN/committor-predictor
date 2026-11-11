@@ -17,14 +17,18 @@ Conventions
   model.load_model reads.
 """
 
+import logging
 import time
 
 import numpy as np
+import pandas as pd
 import torch
 from torch import nn
 
 from committor import model as modellib
 from committor import training_data
+
+logger = logging.getLogger(__name__)
 
 EPOCHS = 128
 BATCH_SIZE = 128
@@ -52,22 +56,24 @@ def load_labelled(path, max_total=training_data.SPLIT_MAX):
     }
 
 
-def augment(grids):
-    """The 8 images of each grid under the symmetries of the square lattice.
+def augment(grids, labels):
+    """The 8 images of each grid under the symmetries of the square lattice, with their labels.
 
     Parameters
     ----------
     grids : torch.Tensor, shape (n, 1, L, L)
+    labels : torch.Tensor, shape (n, 1)
 
     Returns
     -------
-    torch.Tensor, shape (8 n, 1, L, L): the rotations by 0, 90, 180 and 270
-    degrees of every grid, then the rotations of its transpose.
+    grids : torch.Tensor, shape (8 n, 1, L, L): the rotations by 0, 90, 180 and
+        270 degrees of every grid, then the rotations of its transpose.
+    labels : torch.Tensor, shape (8 n, 1): the labels repeated in the same order.
     """
     images = [torch.rot90(grids, k, dims=(2, 3)) for k in range(4)]
     flipped = grids.transpose(2, 3)
     images += [torch.rot90(flipped, k, dims=(2, 3)) for k in range(4)]
-    return torch.cat(images)
+    return torch.cat(images), labels.repeat(8, 1)
 
 
 def batches(n, batch_size, rng):
@@ -110,7 +116,7 @@ def _mean_loss(net, loss_fn, x, y, batch_size):
 
 def train(data, channels=64, num_cnn_layers=3, num_fc_layers=2, epochs=EPOCHS,
           batch_size=BATCH_SIZE, lr=LR, weight_decay=WEIGHT_DECAY, device=None, seed=0,
-          on_epoch=None, log=print):
+          on_epoch=None):
     """Train a CNN on the train positions of `data`, validating on its valid positions.
 
     Parameters
@@ -128,14 +134,15 @@ def train(data, channels=64, num_cnn_layers=3, num_fc_layers=2, epochs=EPOCHS,
     on_epoch : callable, optional
         Called as on_epoch(epoch, net, val_loss, best) after every epoch, with
         best the best checkpoint so far; use it for periodic saving.
-    log : callable
 
     Returns
     -------
     best : dict
         Checkpoint with the lowest validation loss.
-    history : dict
-        epoch, train_loss and val_loss arrays.
+    history : pandas.DataFrame
+        One row per epoch, with columns epoch, train_loss and val_loss.
+
+    Each epoch is logged at INFO level to the logger of this module.
     """
     device = device or modellib.default_device()
     torch.manual_seed(seed)
@@ -146,14 +153,13 @@ def train(data, channels=64, num_cnn_layers=3, num_fc_layers=2, epochs=EPOCHS,
         y = torch.as_tensor(data["pb"][pos]).unsqueeze(1)
         return x.to(device), y.to(device)
 
-    x_train, y_train = tensors(data["train"])
-    x_train, y_train = augment(x_train), y_train.repeat(8, 1)
+    x_train, y_train = augment(*tensors(data["train"]))
     x_valid, y_valid = tensors(data["valid"])
 
     net = modellib.CNN(channels, num_cnn_layers, num_fc_layers).to(device)
     opt = optimizer(net, lr, weight_decay)
     loss_fn = nn.SmoothL1Loss()
-    best, history = None, {"epoch": [], "train_loss": [], "val_loss": []}
+    best, history = None, []
 
     for epoch in range(1, epochs + 1):
         start = time.perf_counter()
@@ -171,10 +177,9 @@ def train(data, channels=64, num_cnn_layers=3, num_fc_layers=2, epochs=EPOCHS,
         val_loss = _mean_loss(net, loss_fn, x_valid, y_valid, batch_size)
         if best is None or val_loss < best["val_loss"]:
             best = checkpoint(net, epoch, val_loss)
-        for key, value in zip(history, (epoch, train_loss, val_loss)):
-            history[key].append(value)
-        log(f"epoch {epoch:4d}/{epochs}  train {train_loss:.5f}  valid {val_loss:.5f}  "
-            f"({time.perf_counter() - start:.1f} s)")
+        history.append({"epoch": epoch, "train_loss": train_loss, "val_loss": val_loss})
+        logger.info("epoch %4d/%d  train %.5f  valid %.5f  (%.1f s)",
+                    epoch, epochs, train_loss, val_loss, time.perf_counter() - start)
         if on_epoch is not None:
             on_epoch(epoch, net, val_loss, best)
-    return best, {k: np.asarray(v) for k, v in history.items()}
+    return best, pd.DataFrame(history)
