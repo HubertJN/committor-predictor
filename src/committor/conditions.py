@@ -5,8 +5,7 @@ Conventions
 - A condition is identified by its tag, f"{beta:.3f}_{h:.3f}", which is also
   how every file belonging to it is named.
 - Each condition belongs to a regime, by its field among the three studied at
-  its beta: the highest h is fast, the middle intermediate and the lowest slow
-  (labelled A, B and C in the figures).
+  its beta: the highest h is fast, the middle intermediate and the lowest slow.
 - The stable-basin bound q_B of the LGCS lives in config/conditions.csv. The
   bounds of the other coordinates are derived from it. The parent-basin bound
   q_A is not tabulated: it is measured from the basin reference run (see
@@ -18,7 +17,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 REGIMES = ("fast", "intermediate", "slow")
-REGIME_LETTERS = {"fast": "A", "intermediate": "B", "slow": "C"}
 CONDITIONS_CSV = Path(__file__).resolve().parents[2] / "config" / "conditions.csv"
 
 
@@ -56,11 +54,3 @@ def load_conditions(path=CONDITIONS_CSV):
             for r in csv.DictReader(f)
         ]
     return sorted(rows, key=lambda c: (c.beta, c.h))
-
-
-def get_condition(beta, h, path=CONDITIONS_CSV):
-    """Return the condition matching (beta, h) to three decimal places."""
-    for c in load_conditions(path):
-        if c.tag == tag(beta, h):
-            return c
-    raise KeyError(f"No condition {tag(beta, h)} in {path}")

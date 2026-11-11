@@ -1,9 +1,19 @@
 # committor-predictor
 
-Learned committors as reaction coordinates for Markov state model (MSM) nucleation
-rates in the 2D Ising model. The package reads data generated with GASP (training
-grids with committors, MSM trajectory files, brute-force nucleation swarms) and
-never calls GASP itself.
+A fidelity ladder of reaction coordinates for nucleation in the 2D Ising model. Each
+coordinate is scored on how much of the committor it keeps, and used to build a Markov
+state model (MSM) whose nucleation rate is compared with brute force.
+
+| coordinate      | what it is                                              |
+|-----------------|---------------------------------------------------------|
+| `cnn`           | committor predicted by a convolutional network (p_B-NN) |
+| `lgcs`          | largest geometric cluster of up spins                   |
+| `fk`            | mean largest Fortuin-Kasteleyn cluster (8 bond draws)   |
+| `magnetisation` | mean spin                                               |
+| `neg_energy`    | minus the energy per site                               |
+
+The package reads data generated with GASP (labelled configurations with committors, MSM
+trajectories, brute-force nucleation swarms) and never runs GASP itself.
 
 ## Setup
 
@@ -13,55 +23,66 @@ source .venv/bin/activate
 pip install -e ".[dev]"
 ```
 
-## Layout
+## Inputs
 
-- `src/committor/` - the library
-  - `conditions` - the (beta, h) table in `config/conditions.csv` and the LGCS/FK q_B bounds
-  - `paths` - where GASP data, models and output live
-  - `grids`, `training_data`, `trajectories` - readers for GASP output (`training_data` also
-    holds the uniform-in-p_B subset and the 60/20/20 train/validation/test split)
-  - `model` - the CNN committor and its predictions
-  - `training` - CNN training: symmetry augmentation, AdamW + SmoothL1, best-validation checkpoint
-  - `coordinates` - the coordinates computed from grids: `cnn`, `lgcs`, `fk`, `magnetisation`,
-    `neg_energy`
-  - `database` - the labelled set (grids in HDF5, a CSV of p_B and every coordinate) and the
-    trajectory table (a Parquet file of every coordinate on every trajectory frame)
-  - `msm` - states, count matrices, lag selection, rates and bootstrap intervals
-  - `analysis` - from the database to MSM rates for one condition and CV
-  - `brute_force` - maximum-likelihood rates from nucleation swarms
-  - `fidelity` - nonparametric committor statistics (eta^2, omega^2, residual scatter)
-- `scripts/` - programs you run: `train.py`, `parameter_search.py`, `build_database.py`,
-  `run_msm.py`, `fk_basin_bounds.py`, `figures/*.py`, `tables/*.py`
-- `config/` - `conditions.csv`, and `parameter_search.csv` (the result of the architecture scan)
-- `models/` - trained CNN weights (not in git)
+Read from `data/` (`COMMITTOR_DATA` overrides it); not in git.
 
-## Data locations
+| path                        | contents                                                    |
+|-----------------------------|-------------------------------------------------------------|
+| `data/training/`            | `gridstates_training_{tag}.hdf5`: grids with p_B, from GASP |
+| `data/trajectories/`        | `trajectories_{tag}.hdf5`: MSM trajectories, from GASP      |
+| `data/nucleation/`          | `nucleation_{tag}.npz`: brute-force nucleated fractions     |
+| `data/transition_paths.npz` | brute-force transition path times                           |
+| `models/`                   | CNN weights, one per condition                              |
 
-Inputs are read from `data/` (`COMMITTOR_DATA` overrides it) and are not in git:
-
-| path                              | contents                                       |
-|-----------------------------------|------------------------------------------------|
-| `data/training/`                  | `gridstates_training_{tag}.hdf5` from GASP     |
-| `data/trajectories/`              | `trajectories_{tag}.hdf5` from GASP            |
-| `data/nucleation/`                | `nucleation_{tag}.npz` from GASP               |
-| `data/transition_paths.npz`       | brute-force transition path times              |
-| `models/`                         | CNN weights                                    |
-
-Outputs go under `output/`.
+A condition is a (beta, h) pair listed in `config/conditions.csv`; its tag is
+`{beta:.3f}_{h:.3f}`, for example `0.550_0.070`.
 
 Temporary: `data/training`, `data/trajectories`, `data/nucleation`,
-`data/transition_paths.npz` and `models` are currently symlinks to other directories on this
-machine. They are to be replaced by the files themselves (PLAN.md, stage 9).
+`data/transition_paths.npz` and `models` are currently symlinks to other directories on
+this machine. They are to be replaced by the files themselves (PLAN.md, stage 9).
 
 ## Pipeline
 
-1. GASP (outside this repo) writes the training file and the MSM trajectory file for a
-   condition (`GPU_2DIsing/tools/generate_msm_trajectories.py`). Copy the training file
-   into `data/training/`.
-2. `python scripts/train.py --tags 0.550_0.070` trains the CNN committor (about 3 h for
-   128 epochs on an RTX A2000).
-3. `python scripts/build_database.py --tags 0.550_0.070` evaluates the CVs (cnn, lgcs,
-   fk) on every seed and trajectory frame.
-4. `python scripts/run_msm.py --tags 0.550_0.070` builds the MSMs and prints rates
-   relative to brute force.
-5. `python scripts/figures/<name>.py` draws a paper figure into `output/figures/`.
+Everything is written under `output/` (not in git).
+
+| step | command | writes |
+|------|---------|--------|
+| 1 | `python scripts/build_database.py --all --only labelled --coordinates lgcs fk magnetisation neg_energy` | `output/labelled/`: `grids_{tag}.hdf5` and `labelled_{tag}.csv` (p_B and the coordinates of every labelled configuration) |
+| 2 | `python scripts/train.py --all` | `models/`: the CNN of each condition (about 3 h each; skipped where a model exists) |
+| 3 | `python scripts/build_database.py --all` | the `cnn` column of the labelled tables, and `output/coordinates/trajectories_{tag}.parquet` (every coordinate on every trajectory frame; about 30 min per condition) |
+| 4 | `python scripts/run_msm.py --all` | `output/msm/`: count matrices, per-lag analysis, and `rates.csv` |
+| 5 | `python scripts/tables/fidelity.py`, `python scripts/tables/rate_table.py` | `output/tables/` |
+| 6 | `python scripts/figures/<name>.py` | `output/figures/<name>.svg` |
+
+With trained models in place, `scripts/run_all.sh` runs steps 3 to 6.
+
+## Figures
+
+| script | shows |
+|--------|-------|
+| `nucleation.py` | MSM rate of every coordinate against brute force, all conditions |
+| `fidelity_ladder.py` | rate error against committor fidelity; rate against selected lag |
+| `conditional_committor.py` | mean and spread of p_B along each coordinate; omega^2; histogram test |
+| `lagtime.py` | implied timescale and rate against lag |
+| `its_diagnostic.py` | implied timescales of one condition, with the selected lag |
+| `transition_path_time.py` | transition path times against the selected lags |
+| `mle.py` | brute-force nucleated fraction with the fitted rate |
+| `parameter_search.py` | CNN error over the architecture scan (`config/parameter_search.csv`) |
+| `saliency.py` | what the CNN looks at, for two configurations with the same LGCS |
+
+## Layout
+
+- `src/committor/`
+  - `conditions`, `paths` - the conditions table and where files live
+  - `grids`, `training_data`, `trajectories`, `brute_force` - readers for GASP output, the
+    choice of the CNN's train/validation/test rows, and the brute-force rate fit
+  - `coordinates` - the five coordinates, computed from grids
+  - `model`, `training` - the CNN and how it is trained
+  - `database` - builds and reads the labelled set and the trajectory table
+  - `msm`, `analysis` - states, counts, lag selection and rates; the state bounds of each
+    coordinate
+  - `fidelity` - committor fidelity of a coordinate (eta^2, omega^2, residual scatter)
+  - `plotting` - styles and result readers shared by the figure scripts
+- `scripts/` - the programs of the pipeline table above, and `parameter_search.py`
+- `config/` - `conditions.csv`, `parameter_search.csv`
