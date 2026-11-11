@@ -1,224 +1,101 @@
-"""Revision figure: transition path time against the MSM selected lags (referee R1.3).
+"""Figure transition_path_time: transition path time against the selected MSM lags.
 
-For each condition, a swarm of brute-force trajectories started in the parent
-phase records the LGCS every few sweeps. For each trajectory that nucleates,
-the transition path time t_TP is the interval between its last frame with
-LGCS <= q_A and its first frame with LGCS >= q_B. Two q_B are used: 0.5 L^2
-(the physical stable phase) and the stable-basin bound of the LGCS MSM. The
-figure has one histogram per condition, with the median t_TP and the lag
-selected for each CV's MSM marked; the CSV has the medians and the ratios of
-each selected lag to t_TP (to the LGCS bound) and to the mean nucleation time
-t_BF = 1 / lambda_hat of the brute-force fit.
+data/transition_paths.npz holds, for a few conditions, the transition path
+times t_TP measured on swarms of brute-force trajectories started in the parent
+phase: for each trajectory that nucleates, the interval between its last record
+with LGCS in the parent basin and its first record with LGCS >= 0.5 L^2
+({tag}__t_tp_physical), or with LGCS at the stable bound of the LGCS MSM
+({tag}__t_tp_to_lgcs_bound). The swarms are run and measured outside this
+repository.
 
-Swarm file
-----------
-The npz has keys_beta, keys_h, keys_regime (one entry per condition), and per
-condition with stem tag = f"{beta:.3f}_{h:.3f}" either
-  {tag}__t_tp_physical, {tag}__t_tp_to_lgcs_bound   t_TP already measured, and
-  {tag}__meta  [t_BF, nsweeps, ngrids, record_interval, q_A, q_B_lgcs, n_nucleated]
-as in revision_tpt_data.npz, the cache of the original script (the default), or
-  {tag}__lgcs             (n_records, n_trajectories) LGCS history
-  {tag}__record_interval  sweeps between records
-from which t_TP is measured here with q_A and q_B from the LGCS MSM of
-output/msm (written by scripts/run_msm.py). The swarms themselves are run in
-GASP; this repo does not simulate.
-
---source selects where the lags and t_BF come from:
-  published  msm_analysis_{tag}_{rc}.npz (selected_m) and nucleation_{tag}.npz
-             of the original analysis, giving the draft figure and CSV;
-  new        output/msm/msm_{tag}_{cv}.npz (selected_lag) and the GASP
-             nucleation file; outputs get the suffix _new.
+The figure has one histogram of t_TP per condition, with its median and the lag
+selected for each coordinate's MSM (output/msm/rates.csv). Also writes
+output/tables/transition_path_time.csv: the medians, the nucleation time t_BF
+and, per coordinate, the selected lag and its ratios to the median t_TP (to the
+LGCS bound) and to t_BF.
 
 Example:
     python scripts/figures/transition_path_time.py
-    python scripts/figures/transition_path_time.py --source new
 """
 
 import argparse
-import csv
-from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 
-from committor import conditions, paths
+from committor import conditions, paths, plotting
 
-L = 64
-LEGACY_DIR = paths.GASP_DATA.parent / "committor-predictor"
-DEFAULT_SWARMS = LEGACY_DIR / "figures" / "revision_tpt_data.npz"
-CVS = ("cnn", "lgcs", "fk")
-LEGACY_RC = {"cnn": "cnn", "lgcs": "lcs", "fk": "fk"}
-LAG_STYLES = {"cnn": ":", "lgcs": "-.", "fk": (0, (3, 1, 1, 1))}
-REGIME_COLORS = {"fast": "#D62728", "intermediate": "#2CA02C", "slow": "#1F77B4"}
+LINESTYLES = (":", "-.", (0, (3, 1, 1, 1)), (0, (5, 1)), (0, (1, 1)))
 
 
-def transition_path_times(history, q_A, q_B, record_interval):
-    """Transition path time of every trajectory that reaches q_B.
-
-    Parameters
-    ----------
-    history : numpy.ndarray, shape (n_records, n_trajectories)
-        LGCS of each trajectory, one row per record.
-    q_A, q_B : float
-        Parent-basin bound (LGCS <= q_A) and stable-basin bound (LGCS >= q_B).
-    record_interval : int
-        Sweeps between records.
+def load_swarms():
+    """t_TP of every condition in the swarm file.
 
     Returns
     -------
-    numpy.ndarray of float, shape (n_crossing,)
-        Sweeps from the last record in A before the first record in B to that
-        first record in B. Trajectories that never reach B, or reach it
-        without a record in A before, are left out.
+    list of dict with tag, t_tp and t_tp_bound
     """
-    times = []
-    for series in np.asarray(history).T:
-        reached = np.flatnonzero(series >= q_B)
-        if reached.size == 0:
-            continue
-        in_a = np.flatnonzero(series[:reached[0]] <= q_A)
-        if in_a.size:
-            times.append((reached[0] - in_a[-1]) * record_interval)
-    return np.asarray(times, dtype=float)
+    with np.load(paths.transition_paths_file(), allow_pickle=True) as d:
+        tags = [conditions.tag(beta, h) for beta, h in zip(d["keys_beta"], d["keys_h"])]
+        return [{"tag": tag, "t_tp": d[f"{tag}__t_tp_physical"],
+                 "t_tp_bound": d[f"{tag}__t_tp_to_lgcs_bound"]} for tag in tags]
 
 
-def mean_nucleation_time(tag, source):
-    """t_BF = 1 / lambda_hat (sweeps) from the brute-force nucleation file."""
-    path = (LEGACY_DIR / "data" / f"nucleation_{tag}.npz" if source == "published"
-            else paths.nucleation_file(tag))
-    with np.load(path, allow_pickle=True) as d:
-        return 1.0 / float(np.ravel(d["lambda_hat"])[0])
-
-
-def selected_lags(tag, source):
-    """{cv: selected lag} for each CV whose MSM file exists (None if no lag was selected)."""
-    lags = {}
-    for cv in CVS:
-        if source == "published":
-            path = LEGACY_DIR / "data" / f"msm_analysis_{tag}_{LEGACY_RC[cv]}.npz"
-            key = "selected_m"
-        else:
-            path, key = paths.msm_file(tag, cv), "selected_lag"
-        if not path.exists():
-            continue
-        with np.load(path, allow_pickle=True) as d:
-            value = np.ravel(d[key])[0]
-        lags[cv] = None if value is None else float(value)
-    return lags
-
-
-def load_swarms(path, source):
-    """Per-condition t_TP arrays and metadata from a swarm file (see the module docstring).
-
-    Returns
-    -------
-    list of dict with beta, h, regime, tag, t_tp, t_tp_bound, n_nucleated
-    """
-    out = []
-    with np.load(path, allow_pickle=True) as d:
-        for beta, h, regime in zip(d["keys_beta"], d["keys_h"], d["keys_regime"]):
-            tag = conditions.tag(beta, h)
-            if f"{tag}__t_tp_physical" in d:
-                t_tp, t_tp_bound = d[f"{tag}__t_tp_physical"], d[f"{tag}__t_tp_to_lgcs_bound"]
-                n_nucleated = int(d[f"{tag}__meta"][6])
-            else:
-                history = d[f"{tag}__lgcs"]
-                interval = int(d[f"{tag}__record_interval"])
-                with np.load(paths.msm_file(tag, "lgcs")) as m:
-                    q_A, q_B = float(m["q_A"]), float(m["q_B"])
-                t_tp = transition_path_times(history, q_A, 0.5 * L * L, interval)
-                t_tp_bound = transition_path_times(history, q_A, q_B, interval)
-                n_nucleated = t_tp.size
-            out.append(dict(beta=float(beta), h=float(h), regime=str(regime), tag=tag,
-                            t_tp=t_tp, t_tp_bound=t_tp_bound, n_nucleated=n_nucleated))
-    return out
-
-
-def summarise(swarms, source):
-    """One CSV row per condition: t_TP statistics, selected lags and their ratios."""
+def summarise(swarms, rates, names):
+    """One row per condition; see the module docstring."""
     rows = []
     for s in swarms:
-        t_bf = mean_nucleation_time(s["tag"], source)
-        lags = selected_lags(s["tag"], source)
-        median_bound = float(np.median(s["t_tp_bound"]))
-        row = {"beta": f"{s['beta']:.3f}", "h": f"{s['h']:.3f}", "regime": s["regime"],
-               "t_BF": f"{t_bf:.6g}", "n_nucleated": s["n_nucleated"],
-               "tTP_median": f"{np.median(s['t_tp']):.6g}",
-               "tTP_mean": f"{s['t_tp'].mean():.6g}",
-               "tTP_p90": f"{np.quantile(s['t_tp'], 0.9):.6g}",
-               "tTP_median_to_lgcs_bound": f"{median_bound:.6g}"}
-        lag = {cv: np.nan if lags.get(cv) is None else lags[cv] for cv in CVS}
-        row.update({f"lag_{cv}": f"{lag[cv]:.0f}" for cv in CVS})
-        row.update({f"lag_over_tTP_to_lgcs_bound_{cv}": f"{lag[cv] / median_bound:.4g}"
-                    for cv in CVS})
-        row.update({f"lag_over_tBF_{cv}": f"{lag[cv] / t_bf:.4g}" for cv in CVS})
+        cond = rates[rates["tag"] == s["tag"]].set_index("coordinate")
+        t_bf, bound = cond["t_bf"].iloc[0], float(np.median(s["t_tp_bound"]))
+        row = {"beta": cond["beta"].iloc[0], "h": cond["h"].iloc[0],
+               "regime": cond["regime"].iloc[0], "t_bf": t_bf, "n_nucleated": s["t_tp"].size,
+               "t_tp_median": np.median(s["t_tp"]), "t_tp_p90": np.quantile(s["t_tp"], 0.9),
+               "t_tp_median_to_lgcs_bound": bound}
+        for name in names:
+            lag = cond["lag"].get(name, np.nan)
+            row.update({f"lag_{name}": lag, f"lag_over_t_tp_{name}": lag / bound,
+                        f"lag_over_t_bf_{name}": lag / t_bf})
         rows.append(row)
-    return rows
+    return pd.DataFrame(rows)
 
 
-def plot(swarms, rows):
+def plot(swarms, table, names):
     fig, axes = plt.subplots(1, len(swarms), figsize=(4.6 * len(swarms), 3.8))
-    axes = np.atleast_1d(axes)
-    for ax, s, row in zip(axes, swarms, rows):
+    for ax, s, row in zip(np.atleast_1d(axes), swarms, table.itertuples()):
         median = np.median(s["t_tp"])
-        ax.hist(s["t_tp"], bins=40, color=REGIME_COLORS[s["regime"]], alpha=0.75,
+        ax.hist(s["t_tp"], bins=40, color=plotting.REGIME_COLORS[row.regime], alpha=0.75,
                 edgecolor="black", lw=0.4)
         ax.axvline(median, color="black", ls="--", lw=1.5, label=f"median {median:.0f}")
-        for cv in CVS:
-            lag = float(row[f"lag_{cv}"])
+        for name, linestyle in zip(names, LINESTYLES):
+            lag = getattr(row, f"lag_{name}")
             if np.isfinite(lag):
-                ax.axvline(lag, color="0.35", ls=LAG_STYLES[cv], lw=1.4,
-                           label=f"{cv} lag {lag:.0f}")
-        ax.set_title(rf"$\beta={s['beta']:.3f}$, $h={s['h']:.3f}$ ({s['regime']})")
+                ax.axvline(lag, color=plotting.STYLES[name]["color"], ls=linestyle, lw=1.6,
+                           label=f"{plotting.STYLES[name]['label']} lag {lag:.0f}")
+        ax.set_title(rf"$\beta={row.beta:.3f}$, $h={row.h:.3f}$ ({row.regime})")
         ax.set_xlabel("transition path time / MC sweeps")
         ax.legend(frameon=False, fontsize=8)
         ax.grid(alpha=0.2)
-    axes[0].set_ylabel("count")
+    np.atleast_1d(axes)[0].set_ylabel("count")
     fig.tight_layout()
     return fig
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__,
-                                formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--swarms", type=Path, default=DEFAULT_SWARMS, help="swarm npz file")
-    p.add_argument("--source", choices=("published", "new"), default="published",
-                   help="published: original msm_analysis files; new: output/msm from run_msm.py")
-    p.add_argument("--out-dir", type=Path, default=paths.figure_dir())
-    args = p.parse_args()
-    args.out_dir.mkdir(parents=True, exist_ok=True)
-    plt.rcParams.update({"font.size": 13, "axes.titlesize": 13, "axes.labelsize": 13,
-                         "xtick.labelsize": 11.05, "ytick.labelsize": 11.05,
-                         "legend.fontsize": 10.4, "font.family": "serif"})
-
-    swarms = load_swarms(args.swarms, args.source)
-    rows = summarise(swarms, args.source)
-
-    print(f"{'beta':>6}{'h':>7}{'regime':>14}{'tTP med':>9}{'to q_B':>8}{'t_BF':>10}"
-          + "".join(f"{'lag ' + cv:>10}" for cv in CVS))
-    for r in rows:
-        print(f"{r['beta']:>6}{r['h']:>7}{r['regime']:>14}{r['tTP_median']:>9}"
-              f"{r['tTP_median_to_lgcs_bound']:>8}{float(r['t_BF']):>10,.0f}"
-              + "".join(f"{r['lag_' + cv]:>10}" for cv in CVS))
-    ratios = [float(r[f"lag_over_tTP_to_lgcs_bound_{cv}"]) for r in rows for cv in CVS]
-    of_tbf = [float(r[f"lag_over_tBF_{cv}"]) for r in rows for cv in CVS]
-    print(f"selected lag / t_TP (to LGCS bound): {np.nanmin(ratios):.3g}"
-          f" to {np.nanmax(ratios):.3g}")
-    print(f"selected lag / t_BF: at most {np.nanmax(of_tbf):.3g}")
-
-    suffix = "_new" if args.source == "new" else ""
-    fig = plot(swarms, rows)
-    out = args.out_dir / f"transition_path_time{suffix}.svg"
-    fig.savefig(out, bbox_inches="tight")
-    plt.close(fig)
+    argparse.ArgumentParser(description=__doc__,
+                            formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
+    plotting.set_style()
+    rates = plotting.load_rates()
+    names = plotting.coordinates_in(rates)
+    swarms = [s for s in load_swarms() if s["tag"] in set(rates["tag"])]
+    table = summarise(swarms, rates, names)
+    out = paths.OUTPUT / "tables" / "transition_path_time.csv"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    table.to_csv(out, index=False, float_format="%.6g")
+    print(table[["beta", "h", "t_tp_median", "t_tp_median_to_lgcs_bound", "t_bf"]
+                + [f"lag_{name}" for name in names]].to_string(index=False))
     print(out)
-
-    out = args.out_dir / f"transition_path_time{suffix}.csv"
-    with open(out, "w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=list(rows[0]), lineterminator="\n")
-        writer.writeheader()
-        writer.writerows(rows)
-    print(out)
+    plotting.save(plot(swarms, table, names), "transition_path_time")
 
 
 if __name__ == "__main__":

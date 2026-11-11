@@ -1,6 +1,7 @@
 """What the figure and table scripts share: styles, and readers of the pipeline's results."""
 
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 
 from committor import conditions, paths
@@ -39,6 +40,12 @@ def load_rates():
 def load_fidelity():
     """output/tables/fidelity.csv (scripts/tables/fidelity.py), with a tag column."""
     return _with_tag(pd.read_csv(paths.fidelity_file()))
+
+
+def load_msm(tag, name):
+    """The per-lag MSM analysis of one condition and coordinate (committor.analysis.run)."""
+    with np.load(paths.msm_file(tag, name)) as d:
+        return {key: d[key] for key in d.files}
 
 
 def coordinates_in(table):
