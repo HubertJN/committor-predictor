@@ -234,10 +234,17 @@ copied over (the training files, not the trajectories).
 
 Changes, from the earlier plan:
 
-- `training_data.uniform_subset`: rewrite with pandas (`pd.cut` into p_B bins, equal counts
-  per bin, rows drawn at random within a bin). No stratification on `lgcs` (see Decisions).
-- `training_data.split`: two `train_test_split` calls stratified on the p_B bin, so each of
-  the 60/20/20 parts has equal counts per bin. The signature takes p_B.
+- Dataset selection and split: the current code is too messy (a hand-written subset draw with
+  the legacy `RandomState`, a hand-written permutation that imitates sklearn, and
+  `split_labels` on top). Replace all three with one short function:
+  1. `pd.cut` p_B into 10 equal bins.
+  2. Equalise: `groupby("bin").sample(n=k)` with `k` the smallest bin, rows drawn at random.
+     This step stays, because stratifying a split keeps each part's proportions but does not
+     make the bins equal. No stratification on `lgcs` (see Decisions).
+  3. Split: plain sklearn `train_test_split(..., stratify=bin)`, twice (test first, then
+     validation out of the rest), so each of the 60/20/20 parts has equal counts per bin.
+  It returns the train/valid/test label of every row. `scikit-learn` goes back into
+  `pyproject.toml` (removed in stage 1 because nothing used it).
 - `training.py`: `DataLoader` with `drop_last=True` for the training batches, seeded by a
   `torch.Generator`; a second loader for validation; summed `SmoothL1Loss` with the batch
   mean used for `.backward()`; one AdamW parameter group with a single weight decay.
