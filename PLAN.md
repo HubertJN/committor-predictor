@@ -289,7 +289,12 @@ Still open:
   1. Learning-rate schedule (cosine or OneCycle) in place of the constant 1e-3, aiming for an
      equal or lower validation loss in fewer epochs.
   2. Mixed precision in training (`torch.autocast`, bf16 or fp16 with a `GradScaler`);
-     inference already uses it.
+     inference already uses it. With it, `channels_last` memory format for the network and
+     each batch (each site's channels contiguous, which tensor-core convolutions want), and
+     `torch.backends.cudnn.benchmark = True` (cuDNN times its convolution algorithms once for
+     the fixed batch shape that `drop_last` guarantees and keeps the fastest). Neither changes
+     what is computed, but `benchmark` makes runs not bit-for-bit reproducible, so it stays off
+     for the same-seed determinism check and on for real training (a flag in `train()`).
   3. `torch.compile` of the network, to fuse the circular padding, SiLU and residual adds
      around each convolution. Check it works on this torch version and what it gains.
   4. A random lattice symmetry per grid per batch in place of the 8 stored copies; an epoch
