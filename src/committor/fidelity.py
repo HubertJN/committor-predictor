@@ -13,9 +13,20 @@ biased upwards, so it is also reported bin-corrected as
 
 The residual scatter sqrt(SS_within / n) = sqrt(E[Var(y|q)]) is the RMS error
 of the best possible committor estimate that is a function of q alone.
+
+Every coordinate of a condition is scored on the same configurations: the
+held-out test set of its CNN (committor.database.test_set), which no model was
+trained or selected on.
 """
 
 import numpy as np
+import pandas as pd
+
+from committor import coordinates, database
+
+N_BINS = 20
+N_BOOT = 200
+BOOT_SEED = 12345
 
 
 def equal_occupancy_bins(values, n_bins):
@@ -129,3 +140,39 @@ def bootstrap_omega2(q, y, n_bins=20, n_boot=200, rng=None, level=0.95):
     tail = (1.0 - level) / 2.0
     low, high = np.quantile(values, [tail, 1.0 - tail])
     return float(low), float(high)
+
+
+def summary(conditions, names=coordinates.NAMES, n_bins=N_BINS, n_boot=N_BOOT, seed=BOOT_SEED):
+    """Fidelity of every coordinate at every condition, on the test set.
+
+    One generator is shared by all bootstraps, in the order condition then
+    coordinate.
+
+    Parameters
+    ----------
+    conditions : sequence of committor.conditions.Condition
+    names : sequence of str
+        Coordinates, columns of the labelled table.
+    n_bins, n_boot, seed : int
+
+    Returns
+    -------
+    pandas.DataFrame, one row per condition and coordinate, with columns beta,
+    h, regime, coordinate, n (test configurations), eta2, omega2, omega2_low,
+    omega2_high (95% bootstrap interval) and rms_residual.
+    """
+    rng = np.random.default_rng(seed)
+    rows = []
+    for c in conditions:
+        table = database.test_set(c.tag)[1]
+        pb = table["pb"].to_numpy()
+        for name in names:
+            q = table[name].to_numpy()
+            stats = conditional_stats(q, pb, n_bins)
+            low, high = bootstrap_omega2(q, pb, n_bins, n_boot, rng)
+            rows.append({
+                "beta": c.beta, "h": c.h, "regime": c.regime, "coordinate": name, "n": len(pb),
+                "eta2": stats["eta2"], "omega2": stats["omega2"], "omega2_low": low,
+                "omega2_high": high, "rms_residual": stats["rms_residual"],
+            })
+    return pd.DataFrame(rows)

@@ -71,5 +71,9 @@ def rates_file():
     return OUTPUT / "msm" / "rates.csv"
 
 
+def fidelity_file():
+    return OUTPUT / "tables" / "fidelity.csv"
+
+
 def figure_dir():
     return OUTPUT / "figures"
