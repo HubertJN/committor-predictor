@@ -11,6 +11,7 @@ import math
 
 import h5py
 import numpy as np
+import pandas as pd
 
 from committor import grids as gridlib
 
@@ -24,7 +25,7 @@ def read_header(path):
 
 
 def read_attrs(path, indices=None):
-    """Return the attrs table as a dict of 1D arrays keyed by ATTR_COLUMNS.
+    """Return the attrs table.
 
     Parameters
     ----------
@@ -34,13 +35,12 @@ def read_attrs(path, indices=None):
 
     Returns
     -------
-    dict of str -> numpy.ndarray, shape (n,)
+    pandas.DataFrame with columns ATTR_COLUMNS, indexed by the row in the file.
     """
     with h5py.File(path, "r") as f:
         attrs = f["attrs"][()]
-    if indices is not None:
-        attrs = attrs[np.asarray(indices)]
-    return {name: attrs[:, i] for i, name in enumerate(ATTR_COLUMNS)}
+    table = pd.DataFrame(attrs, columns=list(ATTR_COLUMNS))
+    return table if indices is None else table.iloc[np.asarray(indices)]
 
 
 def read_grids(path, indices=None):
@@ -114,24 +114,51 @@ def split(n, valid_fraction=VALID_FRACTION, test_fraction=TEST_FRACTION, seed=SP
     return rest[perm[n_valid:]], rest[perm[:n_valid]], test
 
 
+def split_labels(pb):
+    """Which part of the CNN's data each row of a training file belongs to.
+
+    Parameters
+    ----------
+    pb : array-like, shape (n,)
+        p_B of every row of the training file, in file order.
+
+    Returns
+    -------
+    pandas.Series of str, shape (n,): "train", "valid" or "test" for the rows of
+    the uniform subset, "" for the rows outside it.
+    """
+    index = getattr(pb, "index", None)
+    pb = np.asarray(pb)
+    subset = uniform_subset(pb)
+    labels = np.full(pb.size, "", dtype=object)
+    for name, pos in zip(("train", "valid", "test"), split(subset.size)):
+        labels[subset[pos]] = name
+    return pd.Series(labels, index=index, name="split")
+
+
 def load_test_set(path):
     """Test grids and labels of a training file.
 
     Returns
     -------
-    dict with grids (n, L, L), pb (labels rounded to float32, as the models
-    were scored), pb_exact, pb_err, lgcs (from the GASP attrs) and pos (the
-    position of each grid in the uniform subset, which seeds its FK draws).
+    grids : numpy.ndarray of int8, shape (n, L, L)
+    table : pandas.DataFrame, one row per grid in the same order, indexed by the
+        row in the training file, with columns pb (labels rounded to float32, as
+        the models were scored), pb_exact, pb_err, lgcs (from the GASP attrs) and
+        pos (the position of the grid in the uniform subset).
     """
     attrs = read_attrs(path)
-    subset = uniform_subset(attrs["pb"])
+    subset = uniform_subset(attrs["pb"].to_numpy())
     pos = split(subset.size)[2]
     rows = subset[pos]
-    return {
-        "grids": read_grids(path, rows),
-        "pb": attrs["pb"][rows].astype(np.float32).astype(float),
-        "pb_exact": attrs["pb"][rows],
-        "pb_err": attrs["pb_err"][rows],
-        "lgcs": attrs["lgcs"][rows],
-        "pos": pos,
-    }
+    table = pd.DataFrame(
+        {
+            "pb": attrs["pb"].to_numpy()[rows].astype(np.float32).astype(float),
+            "pb_exact": attrs["pb"].to_numpy()[rows],
+            "pb_err": attrs["pb_err"].to_numpy()[rows],
+            "lgcs": attrs["lgcs"].to_numpy()[rows],
+            "pos": pos,
+        },
+        index=pd.Index(rows, name="row"),
+    )
+    return read_grids(path, rows), table

@@ -40,12 +40,12 @@ def load_labelled(path, max_total=training_data.SPLIT_MAX):
     dict with grids (n, L, L) int8, pb (n,) float32 and train, valid, test
     (positions into grids).
     """
-    attrs = training_data.read_attrs(path)
-    rows = training_data.uniform_subset(attrs["pb"], max_total=max_total)
+    pb = training_data.read_attrs(path)["pb"].to_numpy()
+    rows = training_data.uniform_subset(pb, max_total=max_total)
     train, valid, test = training_data.split(rows.size)
     return {
         "grids": training_data.read_grids(path, rows),
-        "pb": attrs["pb"][rows].astype(np.float32),
+        "pb": pb[rows].astype(np.float32),
         "train": train,
         "valid": valid,
         "test": test,

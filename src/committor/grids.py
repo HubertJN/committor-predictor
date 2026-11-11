@@ -1,4 +1,4 @@
-"""Packing and unpacking of Ising grids stored as bits.
+"""Unpacking of Ising grids stored as bits.
 
 Every GASP output file stores a grid as L*L/8 bytes: spin +1 -> bit 1,
 flattened row-major, packed with bitorder="little". Grids in memory are int8
@@ -13,28 +13,24 @@ def unpack(packed, L):
 
     Parameters
     ----------
-    packed : numpy.ndarray of uint8, shape (..., L*L/8)
+    packed : numpy.ndarray of uint8, shape (..., ceil(L*L/8))
     L : int
 
     Returns
     -------
     numpy.ndarray of int8, shape (..., L, L)
+
+    Raises
+    ------
+    ValueError
+        If the last axis of `packed` is not ceil(L*L/8) bytes.
     """
-    bits = np.unpackbits(packed, axis=-1, bitorder="little")[..., : L * L]
-    return (bits.astype(np.int8) * 2 - 1).reshape(*packed.shape[:-1], L, L)
-
-
-def pack(grids):
-    """Pack +-1 grids into bits; the inverse of unpack.
-
-    Parameters
-    ----------
-    grids : numpy.ndarray, shape (..., L, L)
-
-    Returns
-    -------
-    numpy.ndarray of uint8, shape (..., L*L/8)
-    """
-    L = grids.shape[-1]
-    flat = (grids > 0).reshape(*grids.shape[:-2], L * L)
-    return np.packbits(flat, axis=-1, bitorder="little")
+    n_bytes = -(-L * L // 8)
+    if packed.shape[-1] != n_bytes:
+        raise ValueError(
+            f"packed grids have {packed.shape[-1]} bytes each; L = {L} needs {n_bytes}"
+        )
+    grids = np.unpackbits(packed, axis=-1, count=L * L, bitorder="little").view(np.int8)
+    grids *= 2
+    grids -= 1
+    return grids.reshape(*packed.shape[:-1], L, L)
