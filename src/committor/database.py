@@ -31,7 +31,7 @@ FK_BASIN_OFFSET + their flat index.
 import h5py
 import numpy as np
 
-from committor import clusters, conditions, paths, trajectories
+from committor import conditions, coordinates, paths, trajectories
 from committor import model as modellib
 
 CVS = ("cnn", "lgcs", "fk")
@@ -41,13 +41,7 @@ FK_BASIN_OFFSET = 2 * 10**9
 
 def _evaluate(cv, grids, beta, h, fk_indices, net, workers):
     """CV of each grid in a flat (n, L, L) batch."""
-    if cv == "cnn":
-        return modellib.predict(net, grids)
-    if cv == "lgcs":
-        return clusters.lgcs(grids)
-    if cv == "fk":
-        return clusters.fk_parallel(grids, beta, h, indices=fk_indices, workers=workers)
-    raise ValueError(f"unknown CV {cv!r}; expected one of {CVS}")
+    return coordinates.evaluate(cv, grids, beta, h, fk_indices, net, workers)
 
 
 def build(tag, cvs=CVS, workers=10, log=print):
@@ -80,7 +74,7 @@ def build(tag, cvs=CVS, workers=10, log=print):
             f.attrs.update(
                 beta=beta, h=h, L=int(info["attrs"]["L"]),
                 trajectory_file=str(traj_path), training_file=str(paths.training_file(tag)),
-                fk_seed=clusters.FK_SEED, fk_draws=clusters.FK_DRAWS,
+                fk_seed=coordinates.FK_SEED, fk_draws=coordinates.FK_DRAWS,
             )
             f["lags"] = info["lags"]
             f["seed_index"] = info["seed_index"]

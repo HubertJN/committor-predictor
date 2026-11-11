@@ -91,7 +91,8 @@ Check: the test-set rows of every condition are identical to those from the `rew
 
 - `lgcs` and `fk` share one numba kernel: the largest component of the up-up bonds, each kept
   with probability p (p = 1 for `lgcs`, p = 1 - exp(-2 beta) for `fk`). Periodic boundaries.
-- `fk`: 8 draws; seeded by `default_rng([seed, index, draw])`; the `h` argument goes.
+- `fk`: 8 draws; one generator per grid, `default_rng([seed, index])`, gives all its draws;
+  the `h` argument goes.
 - `magnetisation(grids)`: mean spin.
 - `neg_energy(grids, h)`: -(bond energy - h * magnetisation) per site, bonds by `np.roll`
   (GASP: H = -sum s_i s_j - h sum s_i, J = 1).
