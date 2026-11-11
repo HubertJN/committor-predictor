@@ -5,7 +5,8 @@ analysis to output/msm/ (counts_{tag}_{name}.npz, msm_{tag}_{name}.npz) and one
 row to output/msm/rates.csv: the state bounds q_A and q_B, the selected lag, the
 rate at that lag with its 95% interval, the brute-force rate with its interval
 and mean nucleation time t_bf = 1 / lambda, and the ratio of the two rates.
-Rows already in rates.csv for other conditions or coordinates are kept.
+Rows already in rates.csv for other conditions or coordinates are kept. A
+coordinate whose state bounds cannot be set at a condition is reported and skipped.
 
 Example:
     python scripts/run_msm.py --tags 0.550_0.070 --coordinates cnn lgcs
@@ -58,8 +59,12 @@ def main():
         condition = analysis.condition(tag)
         bf = analysis.brute_force_rate(tag)
         for name in args.coordinates:
-            result = analysis.run(condition, name, args.rng_seed, args.bootstrap,
-                                  args.plateau_threshold)
+            try:
+                result = analysis.run(condition, name, args.rng_seed, args.bootstrap,
+                                      args.plateau_threshold)
+            except ValueError as error:  # no usable state bounds for this coordinate
+                logger.warning("[%s] %-13s skipped: %s", tag, name, error)
+                continue
             rows.append(rate_row(condition, name, result, bf))
             logger.info("[%s] %-13s q_A %.4g  q_B %.4g  lag %4d  J/J_BF = %.3f", tag, name,
                         result["q_A"], result["q_B"], result["selected_lag"], rows[-1]["ratio"])
