@@ -120,6 +120,12 @@ def read_labelled_grids(tag, rows=None):
     return grids if rows is None else grids[np.asarray(rows)]
 
 
+def lattice_size(tag):
+    """L of the grids of `tag`."""
+    with h5py.File(paths.labelled_grids_file(tag), "r") as f:
+        return int(f.attrs["L"])
+
+
 def test_set(tag):
     """The held-out test configurations of the CNN of `tag`.
 

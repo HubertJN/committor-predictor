@@ -1,42 +1,42 @@
-"""Markov state models on a one-dimensional CV: states, counts, rates and lag selection.
+"""Markov state models on a one-dimensional coordinate: states, counts, rates and lag selection.
 
 States
 ------
-A CV value q is assigned to one of n_bins + 2 states using
+A coordinate value q is assigned to one of n_bins + 2 states using
 edges = linspace(q_A, q_B, n_bins + 1):
     state 0            q < q_A         (parent basin A)
     states 1..n_bins   q_A <= q <= q_B (np.digitize(q, edges))
     state n_bins + 1   q > q_B or q == q_B (stable basin B)
 
-Interior states that no seed starts in are merged with a neighbour
+Interior states that no trajectory starts in are merged with a neighbour
 (merge_empty_states), so every row of C is populated.
 
 Counts
 ------
 C[i, j] at lag m counts trajectories that start in state i and are in state j
-m sweeps later. Every replica of every seed contributes one count per lag.
+m sweeps later. Every trajectory contributes one count per lag.
 
 Rate
 ----
 For each lag the first n states are lumped into A, choosing the smallest n
 whose lumped self-retention exceeds 0.5. The row-normalised transition matrix
 gives the mean first passage time from A to the last state, with the last state
-as absorbing target (its own row does not enter), and the rate per site is
+as absorbing target (its own row does not enter; if no trajectory starts in
+the last state its row is set to stay there), and the rate per site is
 1 / (MFPT * L^2). The MFPT is deeptime's solve for the MFPT of every state, not
 MarkovStateModel.mfpt, which weights the origin by the stationary distribution
-and so returns NaN once the last state traps all of it. Its confidence interval comes from resampling each
-row of C from a multinomial with that row's total and frequencies.
+and so returns NaN once the last state traps all of it. Its confidence interval
+comes from resampling each row of C from a multinomial with that row's total
+and frequencies.
 
 Lag selection
 -------------
 The selected lag is the smallest lag inside a plateau of the slowest implied
-timescale (relative spread over three consecutive lags <= PLATEAU_THRESHOLD,
-0.1). If there is
-none, it is the lag with the smallest Chapman-Kolmogorov error ||T(m)^2 - T(2m)||.
-
-0.1 is the canonical threshold. The published CNN and LGCS rates (April 2026)
-used it, except (0.576, 0.073), which was rerun with 0.2; the published FK rates
-used 0.2. The lags actually published are listed in config/published_lags.csv.
+timescale (relative spread over three consecutive lags <= PLATEAU_THRESHOLD).
+If there is none, it is the lag with the smallest Chapman-Kolmogorov error
+||T(m)^2 - T(2m)|| among the lags with a finite slowest timescale. (At a lag too
+short for any trajectory to reach B the timescale is infinite, the error is
+trivially small and the rate is zero.)
 """
 
 import numpy as np
@@ -56,12 +56,12 @@ PLATEAU_THRESHOLD = 0.1
 # ---------------------------------------------------------------- states
 
 def parent_basin_bound(basin_values, floor=None):
-    """q_A: the BASIN_QUANTILE quantile of the CV BASIN_LAG sweeps after an all-down start.
+    """q_A: the BASIN_QUANTILE quantile of the coordinate BASIN_LAG sweeps after an all-down start.
 
     Parameters
     ----------
     basin_values : numpy.ndarray
-        CV of the basin reference frames at lag BASIN_LAG.
+        Coordinate of the basin reference frames at lag BASIN_LAG.
     floor : float, optional
         Lower limit on q_A (CNN_QA_FLOOR for the learned committor).
     """
@@ -73,8 +73,8 @@ def state_edges(q_A, q_B, n_bins):
     return np.linspace(q_A, q_B, n_bins + 1)
 
 
-def merge_empty_states(seed_values, edges):
-    """Remove interior edges until every interior state holds at least one seed.
+def merge_empty_states(start_values, edges):
+    """Remove interior edges until at least one trajectory starts in every interior state.
 
     A state no trajectory starts in has an empty row of C, and the transition
     matrix is then not stochastic. Each such state is merged with the state
@@ -84,7 +84,8 @@ def merge_empty_states(seed_values, edges):
 
     Parameters
     ----------
-    seed_values : numpy.ndarray, shape (n_seeds,)
+    start_values : numpy.ndarray
+        Coordinate at the start of each trajectory.
     edges : numpy.ndarray
         From state_edges.
 
@@ -94,7 +95,7 @@ def merge_empty_states(seed_values, edges):
     """
     edges = np.asarray(edges, dtype=float)
     while len(edges) > 2:
-        occupied = np.bincount(assign_states(seed_values, edges), minlength=len(edges) + 1)
+        occupied = np.bincount(assign_states(start_values, edges), minlength=len(edges) + 1)
         empty = np.flatnonzero(occupied[1:len(edges)] == 0) + 1
         if empty.size == 0:
             break
@@ -104,7 +105,7 @@ def merge_empty_states(seed_values, edges):
 
 
 def assign_states(values, edges):
-    """Map CV values to states 0 .. len(edges); see the module docstring."""
+    """Map coordinate values to states 0 .. len(edges); see the module docstring."""
     values = np.asarray(values)
     states = np.digitize(values, edges)
     states[values < edges[0]] = 0
@@ -128,16 +129,14 @@ def count_matrix(start_states, end_states, n_states):
     return np.bincount(flat, minlength=n_states**2).reshape(n_states, n_states)
 
 
-def counts_from_values(seed_values, frame_values, lags, edges):
-    """Count matrices at every lag from stored CV values.
+def counts_from_values(values, lags, edges):
+    """Count matrices at every lag from the coordinate along each trajectory.
 
     Parameters
     ----------
-    seed_values : numpy.ndarray, shape (n_seeds,)
-        CV of each starting configuration.
-    frame_values : numpy.ndarray, shape (n_seeds, replicas, n_lags)
-        CV of replica r of seed s after lags[k] sweeps.
-    lags : sequence of int
+    values : numpy.ndarray, shape (n_trajectories, n_lags + 1)
+        Coordinate at the start of each trajectory, then after each of `lags`.
+    lags : sequence of int, length n_lags
     edges : numpy.ndarray
         From state_edges.
 
@@ -146,10 +145,9 @@ def counts_from_values(seed_values, frame_values, lags, edges):
     dict of int -> numpy.ndarray of int64, shape (len(edges) + 1,) * 2
     """
     n_states = len(edges) + 1
-    replicas = frame_values.shape[1]
-    start = np.repeat(assign_states(seed_values, edges)[:, None], replicas, axis=1)
+    states = assign_states(values, edges)
     return {
-        int(lag): count_matrix(start, assign_states(frame_values[:, :, k], edges), n_states)
+        int(lag): count_matrix(states[:, 0], states[:, k + 1], n_states)
         for k, lag in enumerate(lags)
     }
 
@@ -196,8 +194,15 @@ def lump_parent_basin(C, threshold=RETENTION_THRESHOLD):
 
 
 def rate_from_transition_matrix(T, lag, L):
-    """Rate per site: 1 / (MFPT from the first to the last state) / L^2."""
-    return 1.0 / mfpt(T, target=[T.shape[0] - 1], tau=lag)[0] / (L * L)
+    """Rate per site: 1 / (MFPT from the first to the last state) / L^2.
+
+    NaN if the MFPT equations are singular, which happens when the last state
+    cannot be reached from some state.
+    """
+    try:
+        return 1.0 / mfpt(T, target=[T.shape[0] - 1], tau=lag)[0] / (L * L)
+    except np.linalg.LinAlgError:
+        return np.nan
 
 
 def rate_interval(C, lag, L, rng, n_samples=1000, confidence=0.95):
@@ -267,20 +272,19 @@ def analyse(counts, L, rng, n_bootstrap=1000, plateau_threshold=PLATEAU_THRESHOL
     Returns
     -------
     dict with per-lag arrays (lags, rate, rate_low, rate_high, timescales,
-    plateau, ck_error, n_lumped, retention, pi_first, pi_last) and
-    selected_lag, has_plateau.
+    plateau, ck_error, n_lumped, retention) and selected_lag, has_plateau.
     """
     lags = sorted(counts)
-    lumped, n_lumped, retention, T, its, pi_first, pi_last = {}, {}, {}, {}, {}, {}, {}
+    lumped, n_lumped, retention, T, its = {}, {}, {}, {}, {}
     for lag in lags:
         lumped[lag], n_lumped[lag], retention[lag] = lump_parent_basin(counts[lag])
         T[lag] = transition_matrix(lumped[lag])
+        if not T[lag][-1].any():
+            T[lag][-1, -1] = 1.0  # no trajectory starts in B: it only absorbs
         msm = MarkovStateModel(transition_matrix=T[lag], lagtime=lag, reversible=False)
         its[lag] = np.full(3, np.nan)
         ts = np.asarray(msm.timescales()[:3], dtype=float)
         its[lag][: ts.size] = ts
-        pi = np.asarray(msm.stationary_distribution, dtype=float)
-        pi_first[lag], pi_last[lag] = pi[0], pi[-1]
 
     plateau = {lag: np.inf for lag in lags}
     for i in range(1, len(lags) - 1):
@@ -289,7 +293,7 @@ def analyse(counts, L, rng, n_bootstrap=1000, plateau_threshold=PLATEAU_THRESHOL
     ck_error = {}
     for lag in lags:
         twice = 2 * lag
-        if twice in T and T[twice].shape == T[lag].shape:
+        if twice in T and T[twice].shape == T[lag].shape and np.isfinite(its[lag][0]):
             ck_error[lag] = float(np.linalg.norm(T[lag] @ T[lag] - T[twice]))
         else:
             ck_error[lag] = np.inf
@@ -314,8 +318,6 @@ def analyse(counts, L, rng, n_bootstrap=1000, plateau_threshold=PLATEAU_THRESHOL
         "ck_error": np.asarray([ck_error[lag] for lag in lags]),
         "n_lumped": np.asarray([n_lumped[lag] for lag in lags]),
         "retention": np.asarray([retention[lag] for lag in lags]),
-        "pi_first": np.asarray([pi_first[lag] for lag in lags]),
-        "pi_last": np.asarray([pi_last[lag] for lag in lags]),
         "selected_lag": selected,
         "has_plateau": has_plateau,
     }

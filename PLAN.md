@@ -188,7 +188,8 @@ mostly FK on the trajectory frames).
 - Stable bound q_B: `cnn` 0.995; `lgcs` from `conditions.csv`; `fk` and `magnetisation` the
   mean of the coordinate over the labelled table's configurations with LGCS within 10% of `lgcs_qB`
   (straight-line fit when fewer than 20); `neg_energy` the 0.15 quantile over trajectory
-  frames with LGCS above 0.5 L^2. All bounds are written to `output/msm/bounds.csv`.
+  frames with LGCS above 0.5 L^2. The bounds are written, with the selected lag and the
+  rate, to `output/msm/rates.csv` (one row per condition and coordinate).
 - `msm.py`: `counts_from_values` takes the `(n_traj, n_lags + 1)` array. Remove `pi_first`,
   `pi_last` and the published-lag notes.
 - `analysis.py`, `scripts/run_msm.py`: read the Parquet table; L from the training header.

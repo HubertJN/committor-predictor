@@ -67,5 +67,9 @@ def msm_file(tag, cv):
     return OUTPUT / "msm" / f"msm_{tag}_{cv}.npz"
 
 
+def rates_file():
+    return OUTPUT / "msm" / "rates.csv"
+
+
 def figure_dir():
     return OUTPUT / "figures"
