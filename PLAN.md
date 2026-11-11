@@ -121,10 +121,10 @@ Brought forward from "Later" on 2026-11-11; the models are provisional (see "Lat
 
 - `model.ResidualCNNLayer`: `block1` and `block2` merged into one `block`. The 21 checkpoints
   were converted outside the repo (keys `block1.1.*` to `block.1.*`, `block2.1.*` to
-  `block.3.*`; `epoch` and `val_loss` as plain Python numbers) into
-  `/tmp/phunsc/ising/models_merged/`, and the untracked `models` link points there. The
-  originals in `committor-predictor/models/` are untouched. Checkpoints load with
-  `weights_only=True`.
+  `block.3.*`; `epoch` and `val_loss` as plain Python numbers) and written over the
+  originals in `committor-predictor/models/`, where the untracked `models` link points. The
+  old-format files are gone, so the old `committor-predictor` code no longer loads them.
+  Checkpoints load with `weights_only=True`.
 - `training_data.split_labels(pb, per_bin=None)` replaces `uniform_subset`, `split` and the
   old `split_labels`: 10 equal p_B bins; `per_bin` rows drawn per bin (default the smallest
   bin, the most that stays uniform; larger is allowed and takes every row of smaller bins);
