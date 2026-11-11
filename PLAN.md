@@ -147,6 +147,105 @@ entry needs for `drop_last`).
 - `np.savez(checkpoints / "loss_history.npz", **history)` no longer works once `history` is a
   DataFrame. Use `history.to_csv(checkpoints / "loss_history.csv", index=False)`. Check that
   nothing else reads `loss_history.npz`.
+- Always save the history when training finishes, not only with `--save-interval`: create
+  `checkpoints` (`mkdir(parents=True, exist_ok=True)`) and write the CSV unconditionally.
+- Remove the `import numpy as np`, which is only used by `np.savez` (ruff F401 once it goes).
+- Update the module docstring: the history is written to `models/{tag}/` as a CSV on every run.
+
+# src/committor/clusters.py -> coordinates.py
+
+Rename the module to `coordinates.py`. It stays the place where coordinates are computed from
+grids, and `database.py` calls it to build the database. Update the imports in `database.py`,
+`scripts/fk_basin_bounds.py`, `scripts/figures/diff_fraction.py`,
+`scripts/figures/conditional_committor.py`, `scripts/figures/committor_scatter.py`, and the
+module list in `README.md`. Rewrite the module docstring for coordinates in general.
+
+## magnetisation, energy (new)
+
+Add `magnetisation(grids)` and `energy(grids, ...)`, vectorised over (n, L, L) with `numpy`
+(`grids.mean(axis=(1, 2))`; `np.roll` for the periodic nearest-neighbour bonds). Check GASP's
+Hamiltonian first (sign, J, per site or total, how h enters) so the energy matches its
+convention. Add both to `database.CVS` and to `database._evaluate`, and update the CV list in
+the `database.py` docstring.
+
+## lgcs, fk, FK helpers (simplify)
+
+- One shared helper: the largest component of the up-up bonds, kept with probability p. `lgcs`
+  is the p = 1 case and `fk` the p = 1 - exp(-2 beta) case. Remove `_largest_cluster_periodic`,
+  `_find` and `_largest_component` (the hand-written numba union-find).
+- Build the components with `scipy.sparse.csgraph.connected_components` on the bond graph
+  (bonds via `np.roll`, so the boundaries stay periodic), then take the largest with
+  `np.bincount`. Benchmark first against the numba version on a real trajectory file. If it is
+  much slower, batch many grids into one block-diagonal graph, or keep a smaller numba kernel.
+- Seeding: `np.random.default_rng([seed, index, draw])`. Remove `_draw_seed`, and the `h`
+  parameter of `fk` and `fk_parallel` (it only entered the seeds), and the `h` argument at the
+  call sites. `database.py` keeps its global frame indices and offsets.
+- Parallelism: use `joblib.Parallel` for `fk_parallel`, and remove `_fk_chunk` and the
+  `ProcessPoolExecutor` code. Or numba `prange`, if the kernel stays in numba.
+- Default redraws: `FK_DRAWS` goes from 32 to 8. The draw noise in each frame's `fk` value grows
+  by about 2x (it scales as 1/sqrt(draws)), and the cost drops by 4x. `database.build` skips a CV
+  already marked complete, so existing `cvs_{tag}.hdf5` files keep their 32-draw `fk` until it is
+  rebuilt; the file's `fk_draws` attribute records which one it has.
+- Verification: the new `lgcs` must equal the `lgcs` column that GASP stores in the training
+  attrs, exactly, on a real training file. For `fk`, compare means and distributions with the
+  old version, not exact values.
+
+# src/committor/database.py
+
+Replace the per-condition HDF5 files and the master file with one pandas table per condition,
+stored as Parquet. GASP's trajectory files (`../GASP/tools/generate_msm_trajectories.py`) stay
+the source of the grids. Nothing else in the repo reads `database.hdf5`; confirm that nothing
+outside it does.
+
+## Table layout
+
+One row per configuration. Columns: `beta`, `h`, `traj`, `lag`, then one column per coordinate
+(`cnn`, `lgcs`, `fk`, `magnetisation`, `energy`, ...).
+- `traj` is one id per trajectory, `seed * replicas + replica`, with `seed` the seed's position
+  in the GASP file. Trajectory ids from the all-down basin runs are negative (-1, -2, ...).
+- `lag` is in sweeps. Lag 0 is the starting configuration: compute its coordinates once per
+  seed and copy them onto each replica's rows, so every trajectory is self-contained. The basin
+  trajectories get a lag 0 row too (the all-down grid).
+- Sort by `(traj, lag)` and fill every lag for every trajectory, so a coordinate column
+  reshapes into an array `(n_traj, n_lags + 1)`.
+- No `kind`, `seed`, `pb` or `pb_err` columns. p_B stays in the training file.
+- Dtypes: float32 coordinates, small integer types for `traj` and `lag`.
+
+## Storage
+
+- One Parquet file per condition, `coordinates_{tag}.parquet` (`paths.py` gets the file name),
+  read with `pd.read_parquet(path, columns=[...])` for the columns needed and combined with
+  `pd.concat` when several conditions are wanted. Add `pyarrow` to `pyproject.toml`.
+- Adding a coordinate: read the file, add the column, write it again.
+
+## build
+
+Rewrite as: read the GASP trajectory file, build the (beta, h, traj, lag) frame, evaluate each
+requested coordinate not already a column, write the file. Resume is per column: a column that
+exists is done, and a coordinate is computed in full before it is written. Use `coordinates.py`
+for the values and keep the global frame index for the FK seeding. Read the block size from the
+file's `nsms` attribute, not the hardcoded `block=26` in `trajectories.iter_frames`.
+Split the work into small functions: building the frame, evaluating a coordinate.
+
+## Remove
+
+`update_master`, `read_attrs`, `read_cv`, the `complete` and `*_done` flags, and
+`paths.master_file`, `paths.cv_file` (replaced by the Parquet path). `scripts/build_database.py`
+loses its `update_master()` call and gets the new coordinate names in `--cvs`.
+
+## Readers in analysis.py
+
+`analysis.counts` reads one coordinate column and reshapes it to `(n_traj, n_lags + 1)`.
+Seeded trajectories are `traj >= 0`; the basin values at `msm.BASIN_LAG` come from `traj < 0`.
+`analysis.run` takes `L` from `training_data.read_header(path)["L"]` instead of
+`database.read_attrs`, which gives `read_header` a caller.
+
+## msm.counts_from_values
+
+Take the `(n_traj, n_lags + 1)` array instead of separate seed and frame arrays: the start is
+`[:, 0]`, the later lags are `[:, 1:]`, and the `np.repeat` over replicas goes. Check what
+`merge_empty_states` needs from the start values, since each seed is now repeated once per
+replica.
 
 # Notes for later
 
