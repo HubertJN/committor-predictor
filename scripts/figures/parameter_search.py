@@ -20,7 +20,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.patches import Rectangle
 
-from committor import paths
+from committor import paths, plotting
 
 SEARCH_CSV = paths.parameter_search_file()
 
@@ -71,9 +71,7 @@ def main():
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--csv", type=Path, default=SEARCH_CSV)
     p.add_argument("--mark-best", action="store_true")
-    p.add_argument("--out-dir", type=Path, default=paths.figure_dir())
     args = p.parse_args()
-    args.out_dir.mkdir(parents=True, exist_ok=True)
 
     channels, cnn, fc, rmse = read_search(args.csv)
     print(f"{np.count_nonzero(~np.isnan(rmse))} architectures, RMSE {np.nanmin(rmse):.5f} "
@@ -81,11 +79,7 @@ def main():
     for ch, grid in zip(channels, rmse):
         i, j = np.unravel_index(np.nanargmin(grid), grid.shape)
         print(f"channels={ch}: best RMSE {grid[i, j]:.5f} at {cnn[i]} CNN, {fc[j]} FC blocks")
-    fig = plot(channels, cnn, fc, rmse, args.mark_best)
-    out = args.out_dir / "parameter_search.svg"
-    fig.savefig(out)
-    plt.close(fig)
-    print(out)
+    plotting.save(plot(channels, cnn, fc, rmse, args.mark_best), "parameter_search")
 
 
 if __name__ == "__main__":

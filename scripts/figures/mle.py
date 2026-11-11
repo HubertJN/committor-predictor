@@ -1,68 +1,58 @@
-"""Supplementary figure mle: nucleated fraction of brute-force swarms with the fitted model.
+"""Figure mle: brute-force nucleated fraction against time, with the fitted model.
 
-One panel per swarm, written as mle_{beta}_{h}.svg; the paper composes the
-three panels at beta = 0.55, h = 0.093, 0.070, 0.058. The swarms are GASP
-nucleated-fraction files (frac sampled every 100 sweeps, 3328 systems).
+One panel per condition: the fraction of the GASP swarm that has nucleated
+(data/nucleation/nucleation_{tag}.npz), measured from the induction time, and
+the 95% band of 1 - exp(-lambda t) from the maximum-likelihood lambda
+(committor.brute_force).
 
 Example:
     python scripts/figures/mle.py
+    python scripts/figures/mle.py --conditions 0.511,0.058 0.588,0.080
 """
 
 import argparse
-from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 
-from committor import brute_force, paths
+from committor import brute_force, conditions, paths, plotting
 
-L = 64
-N_SYSTEMS = 3328
-SAMPLE_INTERVAL = 100
-SWARMS_DIR = paths.GASP_DATA.parent / "Jupyter"
-# (beta, h, file, x limit) of the published panels
-PANELS = [
-    (0.55, 0.093, "nucleated_fraction64-3328-100000-0.55-0.093-100-100.npz", 2e4),
-    (0.55, 0.070, "nucleated_fraction64-3328-100000-0.55-0.07-100-100.npz", None),
-    (0.55, 0.058, "nucleated_fraction64-3328-1000000-0.55-0.058-100-100.npz", None),
-]
+CONDITIONS = ("0.550,0.093", "0.550,0.070", "0.550,0.058")
 
 
-def plot_panel(frac, xmax=None):
-    fit = brute_force.rate_from_fraction(frac, N_SYSTEMS, L, SAMPLE_INTERVAL)
-    t = np.arange(frac.size) * SAMPLE_INTERVAL - fit["t_ind"]
+def plot_panel(ax, tag):
+    d = brute_force.read(paths.nucleation_file(tag))
+    fit = brute_force.rate_from_fraction(d["frac"], d["n"], d["L"], d["sample_interval"])
+    t = np.arange(d["frac"].size) * d["sample_interval"] - fit["t_ind"]
     lam, se = fit["lambda"], fit["lambda_se"]
-
-    fig, ax = plt.subplots(figsize=(7.5, 4.6))
-    ax.plot(t, frac, color="tab:blue", label="Data")
+    ax.plot(t, d["frac"], color="tab:blue", label="Data")
     ax.fill_between(t, 1 - np.exp(-(lam - 1.96 * se) * t), 1 - np.exp(-(lam + 1.96 * se) * t),
                     color="tab:blue", alpha=0.2, label="95% Confidence")
+    beta, h = tag.split("_")
+    ax.set_title(rf"$\beta={beta}$, $h={h}$")
     ax.set_xlabel("MC sweeps")
-    ax.set_ylabel("Fraction of samples nucleated")
+    ax.set_xlim(0, min(t[-1], 6.0 / lam))
     ax.set_ylim(bottom=0.0)
-    if xmax is not None:
-        ax.set_xlim(right=xmax)
     ax.ticklabel_format(axis="x", style="sci", scilimits=(0, 0), useMathText=True)
-    ax.legend(loc="lower right")
-    fig.tight_layout()
-    return fig
+    print(f"{tag}: lambda {lam:.4g} +- {se:.2g} per sweep, rate {fit['rate']:.4g} per site per sweep")
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--swarms-dir", type=Path, default=SWARMS_DIR)
-    p.add_argument("--out-dir", type=Path, default=paths.figure_dir())
+    p = argparse.ArgumentParser(description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--conditions", nargs="+", default=CONDITIONS, help="beta,h of each panel")
     args = p.parse_args()
-    args.out_dir.mkdir(parents=True, exist_ok=True)
-    plt.rcParams["font.size"] = 14.4
+    plotting.set_style()
+    tags = [conditions.tag(*(float(v) for v in c.split(","))) for c in args.conditions]
 
-    for beta, h, name, xmax in PANELS:
-        frac = np.load(args.swarms_dir / name)["frac"]
-        fig = plot_panel(frac, xmax)
-        out = args.out_dir / f"mle_{beta:.3f}_{h:.3f}.svg"
-        fig.savefig(out)
-        plt.close(fig)
-        print(out)
+    fig, axes = plt.subplots(1, len(tags), figsize=(4.6 * len(tags), 3.8), sharey=True)
+    axes = np.atleast_1d(axes)
+    for ax, tag in zip(axes, tags):
+        plot_panel(ax, tag)
+    axes[0].set_ylabel("Fraction of samples nucleated")
+    axes[-1].legend(loc="lower right")
+    fig.tight_layout()
+    plotting.save(fig, "mle")
 
 
 if __name__ == "__main__":
