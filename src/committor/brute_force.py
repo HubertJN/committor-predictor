@@ -107,6 +107,12 @@ def rate_from_fraction(frac, n, L, sample_interval):
     }
 
 
+def fit(path):
+    """Fit the nucleation file at `path`: rate_from_fraction of its swarm, plus L."""
+    d = read(path)
+    return {**rate_from_fraction(d["frac"], d["n"], d["L"], d["sample_interval"]), "L": d["L"]}
+
+
 def read(path):
     """Return the swarm settings and nucleated fraction of a GASP nucleation file.
 

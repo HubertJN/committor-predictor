@@ -3,7 +3,8 @@
 For each condition and coordinate, writes the count matrices and the per-lag
 analysis to output/msm/ (counts_{tag}_{name}.npz, msm_{tag}_{name}.npz) and one
 row to output/msm/rates.csv: the state bounds q_A and q_B, the selected lag, the
-rate at that lag with its 95% interval, the brute-force rate and their ratio.
+rate at that lag with its 95% interval, the brute-force rate with its interval
+and mean nucleation time t_bf = 1 / lambda, and the ratio of the two rates.
 Rows already in rates.csv for other conditions or coordinates are kept.
 
 Example:
@@ -22,7 +23,7 @@ from committor import analysis, conditions, coordinates, msm, paths
 logger = logging.getLogger("run_msm")
 
 
-def rate_row(condition, name, result, J_bf):
+def rate_row(condition, name, result, bf):
     """The rates.csv row of one MSM: its values at the selected lag."""
     k = list(result["lags"]).index(result["selected_lag"])
     return {
@@ -30,8 +31,9 @@ def rate_row(condition, name, result, J_bf):
         "coordinate": name, "q_A": result["q_A"], "q_B": result["q_B"],
         "lag": result["selected_lag"], "has_plateau": result["has_plateau"],
         "rate": result["rate"][k], "rate_low": result["rate_low"][k],
-        "rate_high": result["rate_high"][k], "rate_bf": J_bf,
-        "ratio": result["rate"][k] / J_bf,
+        "rate_high": result["rate_high"][k], "rate_bf": bf["rate"],
+        "rate_bf_low": bf["rate_low"], "rate_bf_high": bf["rate_high"],
+        "t_bf": 1.0 / bf["lambda"], "ratio": result["rate"][k] / bf["rate"],
     }
 
 
@@ -54,11 +56,11 @@ def main():
     rows = []
     for tag in tags:
         condition = analysis.condition(tag)
-        J_bf = analysis.brute_force_rate(tag)
+        bf = analysis.brute_force_rate(tag)
         for name in args.coordinates:
             result = analysis.run(condition, name, args.rng_seed, args.bootstrap,
                                   args.plateau_threshold)
-            rows.append(rate_row(condition, name, result, J_bf))
+            rows.append(rate_row(condition, name, result, bf))
             logger.info("[%s] %-13s q_A %.4g  q_B %.4g  lag %4d  J/J_BF = %.3f", tag, name,
                         result["q_A"], result["q_B"], result["selected_lag"], rows[-1]["ratio"])
 

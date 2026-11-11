@@ -29,7 +29,7 @@ coordinates by tying each to the LGCS bound lgcs_qB of config/conditions.csv:
 import numpy as np
 import pandas as pd
 
-from committor import conditions, database, msm, paths
+from committor import brute_force, conditions, database, msm, paths
 
 N_BINS = {"cnn": msm.CNN_BINS}
 WINDOW = 0.1
@@ -111,9 +111,8 @@ def run(condition, name, rng_seed=0, n_bootstrap=1000, plateau_threshold=msm.PLA
 
 
 def brute_force_rate(tag):
-    """Brute-force nucleation rate per site per sweep from the GASP nucleation file."""
-    with np.load(paths.nucleation_file(tag)) as d:
-        return float(np.atleast_1d(d["rate_per_site"])[0])
+    """Brute-force fit of the GASP nucleation file of `tag` (committor.brute_force.fit)."""
+    return brute_force.fit(paths.nucleation_file(tag))
 
 
 def condition(tag):
