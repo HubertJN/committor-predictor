@@ -47,6 +47,11 @@ def parameter_search_file():
     return CONFIG / "parameter_search.csv"
 
 
+def parameter_search_results_file():
+    """The stage 10B search (scripts/parameter_search.py); replaces parameter_search_file."""
+    return OUTPUT / "tables" / "parameter_search.csv"
+
+
 def labelled_grids_file(tag):
     return OUTPUT / "labelled" / f"grids_{tag}.hdf5"
 

@@ -108,12 +108,12 @@ def load_model(path, device=None):
 
 
 @torch.no_grad()
-def predict(model, grids, batch_size=1024):
-    """Predicted committor of each grid, sigmoid of the network's log-odds.
+def predict_logits(model, grids, batch_size=1024):
+    """The network's log-odds z of the committor for each grid.
 
     On a GPU the network runs in half precision (torch.autocast), which is 1.6
-    times faster and changes the predictions by at most 4e-4, well below the
-    model's error (about 0.01); the sigmoid is taken in float32.
+    times faster and changes the predicted committor by at most 4e-4, well below
+    the model's error (about 0.01).
 
     Parameters
     ----------
@@ -125,11 +125,22 @@ def predict(model, grids, batch_size=1024):
     -------
     numpy.ndarray of float64, shape (n,)
     """
+    model.eval()
     device = next(model.parameters()).device
     out = np.empty(grids.shape[0])
     for start in range(0, grids.shape[0], batch_size):
         batch = torch.as_tensor(grids[start:start + batch_size], dtype=torch.float32)
         with torch.autocast(device.type, enabled=device.type == "cuda"):
             z = model(batch.unsqueeze(1).to(device))
-        out[start:start + batch_size] = torch.sigmoid(z.float()).squeeze(1).cpu().numpy()
+        out[start:start + batch_size] = z.float().squeeze(1).cpu().numpy()
     return out
+
+
+def predict(model, grids, batch_size=1024):
+    """Predicted committor of each grid: the sigmoid of predict_logits, in float64.
+
+    Returns
+    -------
+    numpy.ndarray of float64, shape (n,)
+    """
+    return 1.0 / (1.0 + np.exp(-predict_logits(model, grids, batch_size)))
