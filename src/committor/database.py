@@ -267,3 +267,21 @@ def build_trajectories(tag, names=coordinates.NAMES, workers=10):
         table.to_parquet(out, index=False)
         logger.info("[%s] trajectories: %s done", tag, name)
     return out
+
+
+def read_trajectories(tag, name):
+    """One coordinate along every trajectory of `tag`.
+
+    Returns
+    -------
+    lags : numpy.ndarray of int, shape (n_lags + 1,), starting with 0
+    seeded : numpy.ndarray, shape (n_seeds * replicas, n_lags + 1)
+        Trajectories started from the seeds, in order of traj.
+    basin : numpy.ndarray, shape (n_basin * replicas, n_lags + 1)
+        Trajectories started from the all-down grid.
+    """
+    table = pd.read_parquet(paths.coordinates_file(tag), columns=["traj", "lag", name])
+    n_lags = int((table["traj"] == table["traj"].iloc[0]).sum())
+    values = table[name].to_numpy().reshape(-1, n_lags)
+    is_basin = table["traj"].to_numpy().reshape(-1, n_lags)[:, 0] < 0
+    return table["lag"].to_numpy()[:n_lags].astype(int), values[~is_basin], values[is_basin]
