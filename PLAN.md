@@ -406,8 +406,9 @@ noise, and the speed gain), and the final against the best-by-validation model.
 
 Stage B, architecture search at 0.550_0.070, full data: channels 4, 8, 12, 16, 24, 32;
 convolution blocks 1, 2, 3, 4 (receptive field 7, 11, 15, 19 sites); dense layers 0, 1, 2.
-72 settings. A coarse pass with one seed and a short fixed schedule, then 2-3 seeds for the
-best 5-8. Chosen: the smallest network whose residual is within 0.001 of the best.
+72 settings, one pass: one seed, 40 epochs (no refinement with more seeds; decided
+2026-11-12). Chosen: the smallest network (fewest parameters) whose validation residual is
+within 0.001 of the best validation residual; test-set numbers are for reporting only.
 `scripts/parameter_search.py` is rewritten to run it, writing
 `output/tables/parameter_search.csv`; `scripts/figures/parameter_search.py` redrawn from it;
 `config/parameter_search.csv` (the old 256-architecture SmoothL1 scan) removed.
