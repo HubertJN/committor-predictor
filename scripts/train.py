@@ -1,10 +1,10 @@
 """Train the CNN committor for one or more conditions.
 
-The best checkpoint (lowest validation loss) is written to
+The final checkpoint (after the last epoch; see committor.training) is written to
 models/cnn_ch{channels}_cn{cnn_layers}_fc{fc_layers}_{tag}.pth; an existing
 model is never overwritten unless --overwrite is given. The loss history of
 every run is written to models/{tag}/loss_history.csv. With --save-interval N
-the current and best checkpoints are also written there every N epochs.
+the current checkpoint is also written there every N epochs.
 
 Example:
     python scripts/train.py --tags 0.550_0.070
@@ -27,8 +27,8 @@ def main():
     which = p.add_mutually_exclusive_group(required=True)
     which.add_argument("--tags", nargs="+", help="conditions, e.g. 0.550_0.070")
     which.add_argument("--all", action="store_true", help="every condition in conditions.csv")
-    p.add_argument("--channels", type=int, default=64)
-    p.add_argument("--cnn-layers", type=int, default=3)
+    p.add_argument("--channels", type=int, default=16)
+    p.add_argument("--cnn-layers", type=int, default=2)
     p.add_argument("--fc-layers", type=int, default=2)
     p.add_argument("--epochs", type=int, default=training.EPOCHS)
     p.add_argument("--batch-size", type=int, default=training.BATCH_SIZE)
@@ -57,22 +57,21 @@ def main():
         checkpoints = paths.MODELS / tag
         checkpoints.mkdir(parents=True, exist_ok=True)
 
-        def save_periodic(epoch, net, val_loss, best, checkpoints=checkpoints):
+        def save_periodic(epoch, net, val_loss, checkpoints=checkpoints):
             if args.save_interval and (epoch == 1 or epoch % args.save_interval == 0):
                 torch.save(training.checkpoint(net, epoch, val_loss),
                            checkpoints / f"model_{epoch:04d}.pth")
-                torch.save(best, checkpoints / f"model_{epoch:04d}_best_{best['epoch']:04d}.pth")
 
-        best, history = training.train(
+        final, history = training.train(
             data, args.channels, args.cnn_layers, args.fc_layers, args.epochs,
             args.batch_size, args.lr, args.weight_decay, args.device, args.seed,
             on_epoch=save_periodic,
         )
         out.parent.mkdir(parents=True, exist_ok=True)
-        torch.save(best, out)
+        torch.save(final, out)
         history.to_csv(checkpoints / "loss_history.csv", index=False)
-        logger.info("[%s] best epoch %d, valid loss %.5f: %s", tag, best["epoch"],
-                    best["val_loss"], out)
+        logger.info("[%s] %d epochs, final valid loss %.5f (floor %.5f): %s", tag,
+                    final["epoch"], final["val_loss"], history["val_floor"].iloc[-1], out)
 
 
 if __name__ == "__main__":

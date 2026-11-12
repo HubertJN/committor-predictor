@@ -366,30 +366,64 @@ Training changes, done 2026-11-11 (the split and the merged layer in stage 4b):
 - Check: the same seed gives identical losses, a different seed different ones (2 epochs,
   deterministic cuDNN); the checkpoint reloads with `weights_only=True`.
 
-Still open:
+Superseded by stage 10 (2026-11-12): of the efficiency items, the cosine schedule and mixed
+precision are adopted; `channels_last`, `cudnn.benchmark`, `torch.compile` and the random
+symmetry per batch are dropped, to keep the training simple enough to write up. A
+group-equivariant CNN stays a possible extension, not planned.
 
-- Training efficiency (agreed 2026-11-11), to try after the full run frees the GPU and before
-  retraining. Every current model reached its best validation loss in the last 20 of 128
-  epochs (105 to 127), so with a constant learning rate they were still improving.
-  1. Learning-rate schedule (cosine or OneCycle) in place of the constant 1e-3, aiming for an
-     equal or lower validation loss in fewer epochs.
-  2. Mixed precision in training (`torch.autocast`, bf16 or fp16 with a `GradScaler`);
-     inference already uses it. With it, `channels_last` memory format for the network and
-     each batch (each site's channels contiguous, which tensor-core convolutions want), and
-     `torch.backends.cudnn.benchmark = True` (cuDNN times its convolution algorithms once for
-     the fixed batch shape that `drop_last` guarantees and keeps the fastest). Neither changes
-     what is computed, but `benchmark` makes runs not bit-for-bit reproducible, so it stays off
-     for the same-seed determinism check and on for real training (a flag in `train()`).
-  3. `torch.compile` of the network, to fuse the circular padding, SiLU and residual adds
-     around each convolution. Check it works on this torch version and what it gains.
-  4. A random lattice symmetry per grid per batch in place of the 8 stored copies; an epoch
-     becomes one pass over the unique grids (8x fewer steps), so the epoch count and the
-     schedule (item 1) are set together.
-  Check on one condition (0.550_0.070): epoch time and peak memory, the loss curves and the
-  best validation loss against the current training, and the test-set fidelity. Items 1 and 4
-  change the results, so they are decided before the 21 models are retrained. Items 2 and 3
-  should change them only within noise.
-- Consider a group-equivariant CNN for the 8 lattice symmetries in place of the 8x augmentation.
+## Stage 10: CNN revamp and parameter search (agreed 2026-11-12)
+
+Tests on 0.550_0.070 (scratchpad) showed a much smaller network is enough: CNN(16, 2, 2),
+10,033 parameters against 230,721, trained 60 epochs with cross-entropy, matches the large
+SmoothL1 model in fidelity on test configurations neither saw (omega^2 0.9971 against 0.9973,
+residual 0.0185 against 0.0180; RMSE in p 0.0095 against 0.0076). Trained on 60 labelled
+configurations it still reached omega^2 0.988 on the other 11,100.
+
+Fixed for every stage:
+- Output and loss: the network outputs the log-odds z (no final sigmoid; `model.predict`
+  applies it, so p_B = sigmoid(z)); `BCEWithLogitsLoss`, summed per batch with the batch mean
+  back-propagated. Targets smoothed to (k + 1/2) / (N + 1), with N = 4480 shots per labelled
+  configuration (from the labels: the smallest non-zero p_B is 1/4480 and pb_err matches
+  sqrt(p(1-p)/4480); the manuscript says 4096 and needs correcting). Smoothing bounds the
+  targets at log-odds +-9.1, so the loss has a finite optimum and long training cannot drift.
+  A 2,000-epoch run on 100 configurations stayed stable (largest |log-odds| 13-17, no NaN).
+- Learning rate: AdamW from 1e-3, cosine-annealed to 1e-5 over the run.
+- The model kept is the final one, not the best by validation: the validation loss is logged
+  as a diagnostic only. (On small subsets the validation set is tiny, e.g. 20 configurations,
+  and the best-by-validation epoch was noise: in the 2,000-epoch run it was slightly worse on
+  the holdout than the final model.)
+- Mixed precision (bf16 autocast) in training. Nothing else for speed.
+- Metrics on the test set: omega^2 and residual (fidelity, as stage 7), RMSE in p
+  (calibration), log-odds error for 0.01 < p_B < 0.99, and the spread of log-odds over the
+  basin frames 8 sweeps after an all-down start. Also the cross-entropy against its floor,
+  the mean entropy of the targets (about 0.48).
+
+Stage A, training code (`model.py`, `training.py`, `scripts/train.py`): the loss, smoothing,
+schedule, final-model rule and mixed precision above; the architecture as arguments. Check:
+the provisional checkpoints give identical predictions through the new `predict`; a short
+smoke run, then one full-data run of CNN(16, 2, 2) in bf16 against fp32 (same results within
+noise, and the speed gain), and the final against the best-by-validation model.
+
+Stage B, architecture search at 0.550_0.070, full data: channels 4, 8, 12, 16, 24, 32;
+convolution blocks 1, 2, 3, 4 (receptive field 7, 11, 15, 19 sites); dense layers 0, 1, 2.
+72 settings. A coarse pass with one seed and a short fixed schedule, then 2-3 seeds for the
+best 5-8. Chosen: the smallest network whose residual is within 0.001 of the best.
+`scripts/parameter_search.py` is rewritten to run it, writing
+`output/tables/parameter_search.csv`; `scripts/figures/parameter_search.py` redrawn from it;
+`config/parameter_search.csv` (the old 256-architecture SmoothL1 scan) removed.
+
+Stage C, data-size curve with the chosen network: 10, 25, 50, 100, 250, 500 configurations
+per p_B bin, up to the most the condition allows. Shows how many committor labels a good
+model needs (relevant to referee 1, point 4).
+
+Stage D, retraining: every condition with the same number of labelled configurations, the
+smallest that reaches the best fidelity in stage C (at most the smallest p_B bin of any
+condition, so `--per-bin` is set explicitly, not left to each condition's default). Check
+first on one condition per regime, then all 21; then rebuild the `cnn` columns, the `cnn`
+MSMs, fidelity, tables and figures (see below).
+
+Every stage starts with a short smoke run, reported before any long run; GPU runs one at a
+time.
 
 After retraining, in order: rebuild the `cnn` column of both tables for every condition
 (stage 5), rerun the MSMs for `cnn` (stage 6),

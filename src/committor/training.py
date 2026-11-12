@@ -13,12 +13,25 @@ Conventions
 - Training batches come from a DataLoader that reshuffles every epoch, seeded
   by a torch.Generator, and drops the last incomplete batch, so every batch has
   batch_size grids. Validation uses a second, unshuffled loader.
-- The loss is SmoothL1 between predicted and labelled p_B, summed over a batch;
-  its batch mean is what is back-propagated, and the epoch losses are the sums
-  over all grids divided by their number. The optimiser is AdamW with a single
-  weight decay on every parameter.
-- The checkpoint kept is the one with the lowest validation loss, in the format
-  model.load_model reads.
+- The network outputs the log-odds z of the committor. The loss is the binary
+  cross-entropy between sigmoid(z) and the smoothed target (smoothed_targets),
+  computed from z (BCEWithLogitsLoss), summed over a batch; its batch mean is
+  what is back-propagated, and the epoch losses are the sums over all grids
+  divided by their number. It cannot fall below the mean entropy of the
+  targets, about 0.48.
+- Targets: a label p_B = k / N_SHOTS (k of N_SHOTS runs reached B) becomes
+  (k + 1/2) / (N_SHOTS + 1). Labels of exactly 0 or 1 would put the loss's
+  optimum at z = -inf or +inf, so the log-odds of those configurations would
+  keep growing however long training runs; smoothed, every target has a finite
+  optimum, at most |z| = 9.1.
+- The optimiser is AdamW with a single weight decay on every parameter; the
+  learning rate falls from lr to LR_MIN along a cosine over the epochs.
+- With mixed_precision (on a GPU), the forward pass and loss run under bf16
+  autocast; BCEWithLogitsLoss itself is computed in float32 by autocast.
+- The model kept is the final one, after the last epoch. The validation loss is
+  logged every epoch as a diagnostic only: on small subsets the validation set
+  is too small for the lowest-loss epoch to mean anything.
+- The checkpoint is in the format model.load_model reads.
 """
 
 import logging
@@ -38,6 +51,8 @@ logger = logging.getLogger(__name__)
 EPOCHS = 128
 BATCH_SIZE = 128
 LR = 1e-3
+LR_MIN = 1e-5
+N_SHOTS = 4480  # brute-force runs per labelled configuration (the smallest non-zero p_B is 1/4480)
 WEIGHT_DECAY = 1e-4
 
 
@@ -95,8 +110,19 @@ def checkpoint(net, epoch, val_loss):
     }
 
 
+def smoothed_targets(pb, n_shots=N_SHOTS):
+    """(k + 1/2) / (n_shots + 1) for labels p_B = k / n_shots; see the module docstring."""
+    return (np.asarray(pb, dtype=np.float64) * n_shots + 0.5) / (n_shots + 1)
+
+
+def target_entropy(targets):
+    """Mean binary entropy of the targets: the lowest value the cross-entropy can take."""
+    t = np.asarray(targets, dtype=np.float64)
+    return float(np.mean(-(t * np.log(t) + (1 - t) * np.log(1 - t))))
+
+
 def _validation_loss(net, loss_fn, loader):
-    """Mean loss over every grid of the loader, with the network in eval mode."""
+    """Mean loss over every grid of the loader, with the network in eval mode, in float32."""
     net.eval()
     total, n = 0.0, 0
     with torch.no_grad():
@@ -106,9 +132,9 @@ def _validation_loss(net, loss_fn, loader):
     return total / n
 
 
-def train(data, channels=64, num_cnn_layers=3, num_fc_layers=2, epochs=EPOCHS,
+def train(data, channels=16, num_cnn_layers=2, num_fc_layers=2, epochs=EPOCHS,
           batch_size=BATCH_SIZE, lr=LR, weight_decay=WEIGHT_DECAY, device=None, seed=0,
-          on_epoch=None):
+          mixed_precision=True, on_epoch=None):
     """Train a CNN on the train positions of `data`, validating on its valid positions.
 
     Parameters
@@ -119,30 +145,36 @@ def train(data, channels=64, num_cnn_layers=3, num_fc_layers=2, epochs=EPOCHS,
         Architecture of model.CNN.
     epochs, batch_size : int
     lr, weight_decay : float
+        Initial learning rate (cosine-annealed to LR_MIN) and AdamW weight decay.
     device : str, optional
         Default model.default_device().
     seed : int
         Seeds the weight initialisation (torch.manual_seed) and the batch order
         (the training loader's torch.Generator).
+    mixed_precision : bool
+        bf16 autocast for the forward pass and loss on a GPU.
     on_epoch : callable, optional
-        Called as on_epoch(epoch, net, val_loss, best) after every epoch, with
-        best the best checkpoint so far; use it for periodic saving.
+        Called as on_epoch(epoch, net, val_loss) after every epoch; use it for
+        periodic saving.
 
     Returns
     -------
-    best : dict
-        Checkpoint with the lowest validation loss.
+    final : dict
+        Checkpoint after the last epoch.
     history : pandas.DataFrame
-        One row per epoch, with columns epoch, train_loss and val_loss.
+        One row per epoch: epoch, lr, train_loss, val_loss, and val_floor, the
+        lowest value val_loss can take (target_entropy of the validation targets).
 
     Each epoch is logged at INFO level to the logger of this module.
     """
     device = device or modellib.default_device()
     torch.manual_seed(seed)
+    targets = smoothed_targets(data["pb"])
+    amp = mixed_precision and torch.device(device).type == "cuda"
 
     def tensors(pos):
         x = torch.as_tensor(data["grids"][pos], dtype=torch.int8).unsqueeze(1)
-        y = torch.as_tensor(data["pb"][pos], dtype=torch.float32).unsqueeze(1)
+        y = torch.as_tensor(targets[pos], dtype=torch.float32).unsqueeze(1)
         return x.to(device), y.to(device)
 
     train_loader = DataLoader(
@@ -150,30 +182,37 @@ def train(data, channels=64, num_cnn_layers=3, num_fc_layers=2, epochs=EPOCHS,
         shuffle=True, drop_last=True, generator=torch.Generator().manual_seed(seed),
     )
     valid_loader = DataLoader(TensorDataset(*tensors(data["valid"])), batch_size=batch_size)
+    val_floor = target_entropy(targets[data["valid"]])
 
     net = modellib.CNN(channels, num_cnn_layers, num_fc_layers).to(device)
     opt = torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=weight_decay)
-    loss_fn = nn.SmoothL1Loss(reduction="sum")
-    best, history = None, []
+    schedule = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs, eta_min=LR_MIN)
+    loss_fn = nn.BCEWithLogitsLoss(reduction="sum")
+    history = []
 
     for epoch in range(1, epochs + 1):
         start = time.perf_counter()
+        rate = opt.param_groups[0]["lr"]
         net.train()
         total, n = 0.0, 0
         for xb, yb in train_loader:
-            loss = loss_fn(net(xb.float()), yb)
+            with torch.autocast("cuda", dtype=torch.bfloat16, enabled=amp):
+                loss = loss_fn(net(xb.float()), yb)
+            if not torch.isfinite(loss):
+                raise FloatingPointError(f"non-finite training loss at epoch {epoch}")
             opt.zero_grad()
             (loss / len(xb)).backward()
             opt.step()
             total += loss.item()
             n += len(xb)
+        schedule.step()
         train_loss = total / n
         val_loss = _validation_loss(net, loss_fn, valid_loader)
-        if best is None or val_loss < best["val_loss"]:
-            best = checkpoint(net, epoch, val_loss)
-        history.append({"epoch": epoch, "train_loss": train_loss, "val_loss": val_loss})
-        logger.info("epoch %4d/%d  train %.5f  valid %.5f  (%.1f s)",
-                    epoch, epochs, train_loss, val_loss, time.perf_counter() - start)
+        history.append({"epoch": epoch, "lr": rate, "train_loss": train_loss,
+                        "val_loss": val_loss, "val_floor": val_floor})
+        logger.info("epoch %4d/%d  lr %.2e  train %.5f  valid %.5f (floor %.5f)  (%.1f s)",
+                    epoch, epochs, rate, train_loss, val_loss, val_floor,
+                    time.perf_counter() - start)
         if on_epoch is not None:
-            on_epoch(epoch, net, val_loss, best)
-    return best, pd.DataFrame(history)
+            on_epoch(epoch, net, val_loss)
+    return checkpoint(net, epochs, val_loss), pd.DataFrame(history)

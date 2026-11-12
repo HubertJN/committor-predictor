@@ -1,8 +1,9 @@
 """The CNN committor model, checkpoint loading and batched prediction.
 
-The network maps a (1, L, L) grid of +-1 spins to p_B in (0, 1). All
-convolutions use circular padding, so the prediction respects the periodic
-boundaries; global average pooling makes it translation invariant.
+The network maps a (1, L, L) grid of +-1 spins to the log-odds z of the
+committor; p_B = sigmoid(z) (predict). All convolutions use circular padding, so
+the prediction respects the periodic boundaries; global average pooling makes it
+translation invariant.
 
 Checkpoints are dicts with model_state_dict, channels, num_cnn_layers and
 num_fc_layers (plus epoch and val_loss), holding only tensors and plain Python
@@ -46,11 +47,11 @@ class ResidualLinearLayer(nn.Module):
 
 
 class CNN(nn.Module):
-    """Committor of a grid: (n, 1, L, L) spins in, (n, 1) values in (0, 1) out.
+    """Log-odds of the committor of a grid: (n, 1, L, L) spins in, (n, 1) log-odds out.
 
     A 3x3 convolution with batch norm, num_cnn_layers residual convolution
     layers, a mean over all sites, num_fc_layers residual linear layers and a
-    sigmoid output.
+    linear output. The sigmoid of the output is the committor (predict).
     """
 
     def __init__(self, channels=64, num_cnn_layers=3, num_fc_layers=2):
@@ -72,7 +73,7 @@ class CNN(nn.Module):
         x = self.pool(x).flatten(1)
         for fc in self.fc_blocks:
             x = fc(x)
-        return torch.sigmoid(self.out(x))
+        return self.out(x)
 
 
 def from_checkpoint(checkpoint, device=None):
@@ -101,23 +102,18 @@ def from_checkpoint(checkpoint, device=None):
 
 
 def load_model(path, device=None):
-    """Load a checkpoint file into a CNN in eval mode (see from_checkpoint).
-
-    The file is unpickled in full (weights_only=False): the checkpoints hold
-    numpy scalars, which the weights-only loader rejects. Load only files
-    written by committor.training.
-    """
+    """Load a checkpoint file into a CNN in eval mode (see from_checkpoint)."""
     device = device or default_device()
-    return from_checkpoint(torch.load(path, map_location=device, weights_only=False), device)
+    return from_checkpoint(torch.load(path, map_location=device, weights_only=True), device)
 
 
 @torch.no_grad()
 def predict(model, grids, batch_size=1024):
-    """Predicted committor of each grid.
+    """Predicted committor of each grid, sigmoid of the network's log-odds.
 
     On a GPU the network runs in half precision (torch.autocast), which is 1.6
     times faster and changes the predictions by at most 4e-4, well below the
-    model's error (about 0.01).
+    model's error (about 0.01); the sigmoid is taken in float32.
 
     Parameters
     ----------
@@ -134,6 +130,6 @@ def predict(model, grids, batch_size=1024):
     for start in range(0, grids.shape[0], batch_size):
         batch = torch.as_tensor(grids[start:start + batch_size], dtype=torch.float32)
         with torch.autocast(device.type, enabled=device.type == "cuda"):
-            pb = model(batch.unsqueeze(1).to(device))
-        out[start:start + batch_size] = pb.squeeze(1).float().cpu().numpy()
+            z = model(batch.unsqueeze(1).to(device))
+        out[start:start + batch_size] = torch.sigmoid(z.float()).squeeze(1).cpu().numpy()
     return out
