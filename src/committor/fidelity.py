@@ -106,6 +106,24 @@ def conditional_stats(q, y, n_bins=20):
     }
 
 
+def prediction_scores(z, pb, n_bins=20):
+    """How well predicted log-odds z match committor labels pb.
+
+    Returns
+    -------
+    dict with omega2 and rms_residual (conditional_stats of pb against z),
+    rmse_p (RMSE of sigmoid(z) against pb) and logodds_rmse (RMSE of z against
+    logit(pb) over labels with 0.01 < p_B < 0.99).
+    """
+    z, pb = np.asarray(z, dtype=float), np.asarray(pb, dtype=float)
+    stats = conditional_stats(z, pb, n_bins)
+    inner = (pb > 0.01) & (pb < 0.99)
+    return {"omega2": stats["omega2"], "rms_residual": stats["rms_residual"],
+            "rmse_p": float(np.sqrt(np.mean((1.0 / (1.0 + np.exp(-z)) - pb) ** 2))),
+            "logodds_rmse": float(np.sqrt(np.mean(
+                (z[inner] - np.log(pb[inner] / (1 - pb[inner]))) ** 2)))}
+
+
 def bootstrap_omega2(q, y, n_bins=20, n_boot=200, rng=None, level=0.95):
     """Percentile bootstrap interval of omega^2, resampling (q, y) pairs.
 

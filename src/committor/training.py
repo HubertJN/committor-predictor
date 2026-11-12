@@ -56,11 +56,22 @@ N_SHOTS = 4480  # brute-force runs per labelled configuration (the smallest non-
 WEIGHT_DECAY = 1e-4
 
 
-def load_labelled(tag, per_bin=None):
+def train_per_bin_available(pb):
+    """The most training rows per p_B bin the full split offers: its smallest training bin."""
+    labels = training_data.split_labels(pb).to_numpy()
+    bins = training_data.pb_bins(pb)
+    return int(np.bincount(bins[labels == "train"], minlength=training_data.SPLIT_BINS).min())
+
+
+def load_labelled(tag, per_bin=None, train_per_bin=None):
     """Grids, labels and the train/validation/test positions of the labelled set of `tag`.
 
     per_bin is passed to training_data.split_labels (default: the most rows per
-    p_B bin that keep the subset uniform).
+    p_B bin that keep the subset uniform). train_per_bin keeps only that many
+    training rows in each p_B bin (drawn at random with SPLIT_SEED; all of them
+    where a bin has fewer); the validation and test rows are unchanged, so models
+    trained on less data are scored on the same configurations, and the test set
+    never overlaps any model's training rows.
 
     Returns
     -------
@@ -69,6 +80,13 @@ def load_labelled(tag, per_bin=None):
     """
     pb = database.read_labelled(tag)["pb"].to_numpy()
     labels = training_data.split_labels(pb, per_bin).to_numpy()
+    if train_per_bin is not None:
+        rng = np.random.default_rng(training_data.SPLIT_SEED)
+        bins = training_data.pb_bins(pb)
+        for b in range(training_data.SPLIT_BINS):
+            rows_b = np.flatnonzero((labels == "train") & (bins == b))
+            if rows_b.size > train_per_bin:
+                labels[rng.choice(rows_b, rows_b.size - train_per_bin, replace=False)] = ""
     rows = np.flatnonzero(labels != "")
     parts = {name: np.flatnonzero(labels[rows] == name) for name in ("train", "valid", "test")}
     return {
@@ -134,7 +152,7 @@ def _validation_loss(net, loss_fn, loader):
 
 def train(data, channels=16, num_cnn_layers=2, num_fc_layers=2, epochs=EPOCHS,
           batch_size=BATCH_SIZE, lr=LR, weight_decay=WEIGHT_DECAY, device=None, seed=0,
-          mixed_precision=True, on_epoch=None):
+          mixed_precision=True, steps=None, on_epoch=None):
     """Train a CNN on the train positions of `data`, validating on its valid positions.
 
     Parameters
@@ -144,6 +162,11 @@ def train(data, channels=16, num_cnn_layers=2, num_fc_layers=2, epochs=EPOCHS,
     channels, num_cnn_layers, num_fc_layers : int
         Architecture of model.CNN.
     epochs, batch_size : int
+    steps : int, optional
+        Number of optimizer steps (batches) to train for; overrides epochs with
+        ceil(steps / batches per epoch), so runs on different amounts of data get
+        the same amount of training. The validation loss is then computed every
+        ceil(epochs / 100) epochs (about every 1% of the run) and after the last.
     lr, weight_decay : float
         Initial learning rate (cosine-annealed to LR_MIN) and AdamW weight decay.
     device : str, optional
@@ -154,16 +177,17 @@ def train(data, channels=16, num_cnn_layers=2, num_fc_layers=2, epochs=EPOCHS,
     mixed_precision : bool
         bf16 autocast for the forward pass and loss on a GPU.
     on_epoch : callable, optional
-        Called as on_epoch(epoch, net, val_loss) after every epoch; use it for
-        periodic saving.
+        Called as on_epoch(epoch, net, val_loss) after every epoch (val_loss NaN
+        where it was not computed); use it for periodic saving.
 
     Returns
     -------
     final : dict
         Checkpoint after the last epoch.
     history : pandas.DataFrame
-        One row per epoch: epoch, lr, train_loss, val_loss, and val_floor, the
-        lowest value val_loss can take (target_entropy of the validation targets).
+        One row per epoch: epoch, steps (cumulative), lr, train_loss, val_loss
+        (NaN between validation passes) and val_floor, the lowest value val_loss
+        can take (target_entropy of the validation targets).
 
     Each epoch is logged at INFO level to the logger of this module.
     """
@@ -183,12 +207,16 @@ def train(data, channels=16, num_cnn_layers=2, num_fc_layers=2, epochs=EPOCHS,
     )
     valid_loader = DataLoader(TensorDataset(*tensors(data["valid"])), batch_size=batch_size)
     val_floor = target_entropy(targets[data["valid"]])
+    val_every = 1
+    if steps is not None:
+        epochs = max(1, -(-steps // len(train_loader)))
+        val_every = max(1, -(-epochs // 100))
 
     net = modellib.CNN(channels, num_cnn_layers, num_fc_layers).to(device)
     opt = torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=weight_decay)
     schedule = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs, eta_min=LR_MIN)
     loss_fn = nn.BCEWithLogitsLoss(reduction="sum")
-    history = []
+    history, done = [], 0
 
     for epoch in range(1, epochs + 1):
         start = time.perf_counter()
@@ -205,14 +233,17 @@ def train(data, channels=16, num_cnn_layers=2, num_fc_layers=2, epochs=EPOCHS,
             opt.step()
             total += loss.item()
             n += len(xb)
+            done += 1
         schedule.step()
         train_loss = total / n
-        val_loss = _validation_loss(net, loss_fn, valid_loader)
-        history.append({"epoch": epoch, "lr": rate, "train_loss": train_loss,
+        validate = epoch % val_every == 0 or epoch == epochs
+        val_loss = _validation_loss(net, loss_fn, valid_loader) if validate else float("nan")
+        history.append({"epoch": epoch, "steps": done, "lr": rate, "train_loss": train_loss,
                         "val_loss": val_loss, "val_floor": val_floor})
-        logger.info("epoch %4d/%d  lr %.2e  train %.5f  valid %.5f (floor %.5f)  (%.1f s)",
-                    epoch, epochs, rate, train_loss, val_loss, val_floor,
-                    time.perf_counter() - start)
+        if validate:
+            logger.info("epoch %4d/%d  lr %.2e  train %.5f  valid %.5f (floor %.5f)  (%.1f s)",
+                        epoch, epochs, rate, train_loss, val_loss, val_floor,
+                        time.perf_counter() - start)
         if on_epoch is not None:
             on_epoch(epoch, net, val_loss)
     return checkpoint(net, epochs, val_loss), pd.DataFrame(history)

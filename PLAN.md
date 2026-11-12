@@ -413,15 +413,29 @@ within 0.001 of the best validation residual; test-set numbers are for reporting
 `output/tables/parameter_search.csv`; `scripts/figures/parameter_search.py` redrawn from it;
 `config/parameter_search.csv` (the old 256-architecture SmoothL1 scan) removed.
 
-Stage C, data-size curve with the chosen network: 10, 25, 50, 100, 250, 500 configurations
-per p_B bin, up to the most the condition allows. Shows how many committor labels a good
-model needs (relevant to referee 1, point 4).
+Stage C, data-size curve with the chosen network at 0.550_0.070 (`scripts/data_size.py`):
+10, 25, 50, 100, 148, 250 and 488 (the most this condition offers) **training**
+configurations per p_B bin. Only the training set shrinks (`load_labelled(train_per_bin=)`):
+the validation and test sets stay those of the full split, so every size is scored on the
+same configurations and no model's training rows are in the test set used for fidelity.
+Every size trains for the same number of optimizer steps: 40 epochs of the full training
+set at 0.550_0.070 (12,200 steps; ~2,000 epochs at 10 per bin), with the validation loss
+computed about every 1% of the run. Chosen (`scripts/select_cnn.py --data-size`): the
+smallest size whose validation residual is within 0.001 of the best, capped at 148, the
+most every condition offers (set by 0.526_0.050, whose smallest p_B bin has 248 rows).
 
-Stage D, retraining: every condition with the same number of labelled configurations, the
-smallest that reaches the best fidelity in stage C (at most the smallest p_B bin of any
-condition, so `--per-bin` is set explicitly, not left to each condition's default). Check
-first on one condition per regime, then all 21; then rebuild the `cnn` columns, the `cnn`
-MSMs, fidelity, tables and figures (see below).
+Stage D, retraining: every condition with the chosen architecture, the chosen number of
+training configurations per bin and the same 12,200 steps (`scripts/train.py --all`, all
+read from `config/cnn.json`); new files in `models/` (named by architecture, so the
+provisional models are not overwritten). Then `build_database.py --all --coordinates cnn
+--rebuild`, the `cnn` MSMs, fidelity, tables and every figure, including the redrawn
+`parameter_search` and the new `data_size`.
+
+The whole of B to D runs as one chain, `logs/run_cnn_chain.sh` (agreed 2026-11-12): it waits
+for the search, then select architecture, smoke run, stage C, select size, smoke run,
+retrain, rebuild, MSMs, tables, figures, stopping at the first failure; log in
+`logs/cnn_chain.log`. After it, the rewrite and the referee response are complete: no
+further scope.
 
 Every stage starts with a short smoke run, reported before any long run; GPU runs one at a
 time.

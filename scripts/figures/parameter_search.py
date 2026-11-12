@@ -1,85 +1,65 @@
-"""Supplementary figure parameter_search: test RMSE over the CNN architecture grid.
+"""Supplementary figure parameter_search: validation residual over the CNN architecture grid.
 
-One heatmap per channel count (8, 16, 32, 64) of RMSE against the number of
-residual CNN blocks and FC blocks, on a shared colour scale. The input is the
-table written by the hyperparameter search (one row per architecture:
-channels, cnn_layers, fc_layers, param_count, rmse, train_time_s), stored
-as config/parameter_search.csv. This script only plots it; the
-search itself is not rerun. --mark-best outlines the lowest RMSE of each
-panel and writes its value in it, as in the working plots (not in the paper).
+One heatmap per channel count of the validation residual sqrt(E Var[p_B | z])
+against the number of convolution blocks and dense layers, on a shared colour
+scale, from output/tables/parameter_search.csv (scripts/parameter_search.py).
+The architecture in config/cnn.json (the smallest within the tolerance of the
+best, scripts/select_cnn.py) is outlined.
 
 Example:
     python scripts/figures/parameter_search.py
 """
 
 import argparse
-import csv
-from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 from matplotlib.patches import Rectangle
 
 from committor import paths, plotting
 
-SEARCH_CSV = paths.parameter_search_file()
 
-
-def read_search(path):
-    """RMSE of every architecture in the search table.
-
-    Returns
-    -------
-    channels, cnn_layers, fc_layers : list of int, sorted
-    rmse : numpy.ndarray, shape (n_channels, n_cnn, n_fc), NaN where missing
-    """
-    with open(path) as f:
-        rows = [(int(r["channels"]), int(r["cnn_layers"]), int(r["fc_layers"]), float(r["rmse"]))
-                for r in csv.DictReader(f)]
-    channels, cnn, fc = (sorted({r[i] for r in rows}) for i in range(3))
-    rmse = np.full((len(channels), len(cnn), len(fc)), np.nan)
-    for ch, c, f, value in rows:
-        rmse[channels.index(ch), cnn.index(c), fc.index(f)] = value
-    return channels, cnn, fc, rmse
-
-
-def plot(channels, cnn, fc, rmse, mark_best=False):
-    vmin, vmax = np.nanmin(rmse), np.nanmax(rmse)
-    fig, axes = plt.subplots(1, len(channels), figsize=(4 * len(channels), 3), squeeze=False)
-    for ax, ch, grid in zip(axes[0], channels, rmse):
+def plot(search, chosen):
+    channels = sorted(search["channels"].unique())
+    cnn = sorted(search["cnn_layers"].unique())
+    fc = sorted(search["fc_layers"].unique())
+    vmin, vmax = search["val_rms_residual"].min(), search["val_rms_residual"].max()
+    fig, axes = plt.subplots(2, -(-len(channels) // 2), figsize=(3.4 * -(-len(channels) // 2), 6),
+                             squeeze=False)
+    for ax, ch in zip(axes.flat, channels):
+        grid = np.full((len(cnn), len(fc)), np.nan)
+        for _, r in search[search["channels"] == ch].iterrows():
+            grid[cnn.index(r.cnn_layers), fc.index(r.fc_layers)] = r.val_rms_residual
         im = ax.imshow(grid, cmap="viridis_r", vmin=vmin, vmax=vmax, origin="lower",
                        aspect="auto")
-        if mark_best:
-            i, j = np.unravel_index(np.nanargmin(grid), grid.shape)
-            ax.add_patch(Rectangle((j - 0.5, i - 0.5), 1, 1, linewidth=1.5, edgecolor="black",
+        if chosen["channels"] == ch:
+            i, j = cnn.index(chosen["cnn_layers"]), fc.index(chosen["fc_layers"])
+            ax.add_patch(Rectangle((j - 0.5, i - 0.5), 1, 1, linewidth=2, edgecolor="firebrick",
                                    facecolor="none"))
-            ax.text(j, i, f"{grid[i, j]:.3f}", color="firebrick", ha="center", va="center",
-                    fontsize=7, fontweight="bold")
-        ax.set_title(f"Channels={ch}")
-        ax.set_xlabel("FC Blocks")
-        ax.set_ylabel("CNN Blocks")
+        ax.set_title(f"{ch} channels", fontsize=plotting.FONT_SIZE)
+        ax.set_xlabel("dense layers")
+        ax.set_ylabel("convolution blocks")
         ax.set_xticks(range(len(fc)), fc)
         ax.set_yticks(range(len(cnn)), cnn)
+    for ax in axes.flat[len(channels):]:
+        ax.set_visible(False)
     fig.tight_layout(rect=[0, 0, 0.9, 1])
-    cax = fig.add_axes([0.92, 0.15, 0.02, 0.7])
-    fig.colorbar(im, cax=cax, label="RMSE")
+    fig.colorbar(im, cax=fig.add_axes([0.92, 0.15, 0.02, 0.7]),
+                 label=r"validation residual $\sqrt{E\,\mathrm{Var}[p_B|z]}$")
     return fig
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__,
-                                formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--csv", type=Path, default=SEARCH_CSV)
-    p.add_argument("--mark-best", action="store_true")
-    args = p.parse_args()
-
-    channels, cnn, fc, rmse = read_search(args.csv)
-    print(f"{np.count_nonzero(~np.isnan(rmse))} architectures, RMSE {np.nanmin(rmse):.5f} "
-          f"to {np.nanmax(rmse):.5f}")
-    for ch, grid in zip(channels, rmse):
-        i, j = np.unravel_index(np.nanargmin(grid), grid.shape)
-        print(f"channels={ch}: best RMSE {grid[i, j]:.5f} at {cnn[i]} CNN, {fc[j]} FC blocks")
-    plotting.save(plot(channels, cnn, fc, rmse, args.mark_best), "parameter_search")
+    argparse.ArgumentParser(description=__doc__,
+                            formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
+    plotting.set_style()
+    search = pd.read_csv(paths.parameter_search_file())
+    chosen = paths.cnn_config()
+    print(f"{len(search)} architectures, validation residual {search.val_rms_residual.min():.4f} "
+          f"to {search.val_rms_residual.max():.4f}; chosen CNN({chosen['channels']}, "
+          f"{chosen['cnn_layers']}, {chosen['fc_layers']})")
+    plotting.save(plot(search, chosen), "parameter_search")
 
 
 if __name__ == "__main__":

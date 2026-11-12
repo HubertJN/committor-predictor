@@ -90,7 +90,7 @@ def _fit_size_perimeter(table, grids, beta, h):
 
 # ---------------------------------------------------------------- labelled set
 
-def build_labelled(tag, names=coordinates.NAMES, workers=1):
+def build_labelled(tag, names=coordinates.NAMES, workers=1, rebuild=False):
     """Write the labelled pair of `tag`, adding the coordinates in `names` not yet in the table.
 
     Parameters
@@ -100,6 +100,9 @@ def build_labelled(tag, names=coordinates.NAMES, workers=1):
         Coordinates to add. "cnn" needs the trained model of the condition.
     workers : int
         Processes used for FK.
+    rebuild : bool
+        Recompute the coordinates in `names` even if the table has them (e.g.
+        cnn after retraining); other columns are kept.
 
     Returns
     -------
@@ -126,6 +129,8 @@ def build_labelled(tag, names=coordinates.NAMES, workers=1):
             "pb": attrs["pb"].to_numpy(),
             "pb_err": attrs["pb_err"].to_numpy(),
         })
+    if rebuild:
+        table = table.drop(columns=[name for name in names if name in table])
     for name in names:
         if name in table:
             continue
@@ -226,7 +231,7 @@ def _trajectory_column(tag, name, source, info, workers):
     return np.concatenate((basin[::-1], seeded)).astype(np.float32).ravel()
 
 
-def build_trajectories(tag, names=coordinates.NAMES, workers=10):
+def build_trajectories(tag, names=coordinates.NAMES, workers=10, rebuild=False):
     """Write the trajectory table of `tag`, adding the coordinates in `names` not yet in it.
 
     A coordinate is computed on every configuration before the file is
@@ -238,6 +243,9 @@ def build_trajectories(tag, names=coordinates.NAMES, workers=10):
     names : sequence of str
     workers : int
         Processes used for FK.
+    rebuild : bool
+        Recompute the coordinates in `names` even if the table has them (e.g.
+        cnn after retraining); other columns are kept.
 
     Returns
     -------
@@ -260,6 +268,8 @@ def build_trajectories(tag, names=coordinates.NAMES, workers=10):
             "traj": traj,
             "lag": lag,
         })
+    if rebuild:
+        table = table.drop(columns=[name for name in names if name in table])
     for name in names:
         if name in table:
             continue

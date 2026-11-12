@@ -74,6 +74,11 @@ TEST_FRACTION = 0.2
 SPLIT_SEED = 42
 
 
+def pb_bins(pb, n_bins=SPLIT_BINS):
+    """Index of the equal p_B bin of [0, 1] each label falls in (p_B = 1 in the last)."""
+    return np.minimum((np.asarray(pb, dtype=float) * n_bins).astype(int), n_bins - 1)
+
+
 def split_labels(pb, per_bin=None, n_bins=SPLIT_BINS, seed=SPLIT_SEED):
     """Which part of the CNN's data, train, validation or test, each labelled row belongs to.
 
@@ -100,7 +105,7 @@ def split_labels(pb, per_bin=None, n_bins=SPLIT_BINS, seed=SPLIT_SEED):
     """
     index = getattr(pb, "index", None)
     pb = np.asarray(pb, dtype=float)
-    bins = np.minimum((pb * n_bins).astype(int), n_bins - 1)
+    bins = pb_bins(pb, n_bins)
     counts = np.bincount(bins, minlength=n_bins)
     k = counts.min() if per_bin is None else per_bin
     if k < 1:

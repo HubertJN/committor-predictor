@@ -9,6 +9,7 @@ Example:
     python scripts/build_database.py --tags 0.550_0.070
     python scripts/build_database.py --all --only labelled
     python scripts/build_database.py --all --coordinates lgcs fk
+    python scripts/build_database.py --all --coordinates cnn --rebuild   # after retraining
 """
 
 import argparse
@@ -31,6 +32,8 @@ def main():
     p.add_argument("--only", choices=("labelled", "trajectories"),
                    help="build only one of the two datasets")
     p.add_argument("--workers", type=int, default=10, help="processes for FK")
+    p.add_argument("--rebuild", action="store_true",
+                   help="recompute --coordinates even where the tables have them")
     args = p.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
 
@@ -38,9 +41,9 @@ def main():
     for tag in tags:
         start = time.perf_counter()
         if args.only != "trajectories":
-            database.build_labelled(tag, args.coordinates, args.workers)
+            database.build_labelled(tag, args.coordinates, args.workers, args.rebuild)
         if args.only != "labelled":
-            database.build_trajectories(tag, args.coordinates, args.workers)
+            database.build_trajectories(tag, args.coordinates, args.workers, args.rebuild)
         logger.info("[%s] built in %.0f s", tag, time.perf_counter() - start)
 
 

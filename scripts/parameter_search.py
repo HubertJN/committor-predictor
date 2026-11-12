@@ -9,9 +9,8 @@ row per (architecture, seed) to output/tables/parameter_search.csv:
     val_loss, val_floor, then for the validation set (val_) and the test set
     (test_): omega2, rms_residual, rmse_p, logodds_rmse
 
-Fidelity (omega2, rms_residual) is committor.fidelity.conditional_stats of the
-labels against the predicted log-odds; rmse_p is the RMSE of sigmoid(z)
-against p_B; logodds_rmse is over labels with 0.01 < p_B < 0.99. Architectures
+The scores are committor.fidelity.prediction_scores of the predicted log-odds
+against the labels. Architectures
 are compared on the validation columns; the test columns are for reporting.
 Rows already in the table (same architecture, seed and epochs) are skipped, so
 an interrupted search resumes.
@@ -38,17 +37,6 @@ KEY = ["channels", "cnn_layers", "fc_layers", "seed", "epochs"]
 logger = logging.getLogger("parameter_search")
 
 
-def scores(z, pb):
-    """Fidelity and accuracy of predicted log-odds z against labels pb."""
-    stats = fidelity.conditional_stats(z, pb)
-    p = 1.0 / (1.0 + np.exp(-z))
-    inner = (pb > 0.01) & (pb < 0.99)
-    logodds = np.log(pb[inner] / (1 - pb[inner]))
-    return {"omega2": stats["omega2"], "rms_residual": stats["rms_residual"],
-            "rmse_p": float(np.sqrt(np.mean((p - pb) ** 2))),
-            "logodds_rmse": float(np.sqrt(np.mean((z[inner] - logodds) ** 2)))}
-
-
 def main():
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -56,7 +44,7 @@ def main():
     p.add_argument("--indices", type=int, nargs="+", help="positions in GRID (default all)")
     p.add_argument("--seeds", type=int, nargs="+", default=[0])
     p.add_argument("--epochs", type=int, default=40)
-    p.add_argument("--out", type=Path, default=paths.parameter_search_results_file())
+    p.add_argument("--out", type=Path, default=paths.parameter_search_file())
     args = p.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     logging.getLogger("committor.training").setLevel(logging.WARNING)
@@ -82,7 +70,7 @@ def main():
                    "val_floor": history["val_floor"].iloc[-1]}
             for part, prefix in (("valid", "val"), ("test", "test")):
                 z = model.predict_logits(net, data["grids"][data[part]])
-                row.update({f"{prefix}_{k}": v for k, v in scores(z, pb[data[part]]).items()})
+                row.update({f"{prefix}_{k}": v for k, v in fidelity.prediction_scores(z, pb[data[part]]).items()})
             pd.DataFrame([row]).to_csv(args.out, mode="a", header=not args.out.exists(),
                                        index=False)
             logger.info("[%2d] ch %2d cnn %d fc %d seed %d: %6d params, %5.0f s, val residual "
