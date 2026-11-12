@@ -71,7 +71,7 @@ def main():
     argparse.ArgumentParser(description=__doc__,
                             formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
     rates = plotting.load_rates()
-    names = plotting.coordinates_in(rates, plotted=False)
+    names = plotting.coordinates_in(rates)
     table = wide_table(rates, names)
     out = paths.OUTPUT / "tables"
     out.mkdir(parents=True, exist_ok=True)

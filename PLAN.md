@@ -12,11 +12,12 @@ Acceptance is by looking at the figures; numbers may differ from the old manuscr
 | Branch | `rewrite-cleanup`, in `committor-predictor-cleanup` |
 | Trajectories | The regenerated 2,600-seed set (100 runs, uniform fraction 0.7), all 21 conditions |
 | Conditions | All 21 are analysed and plotted. No exclusion list |
-| Coordinates | `cnn`, `lgcs`, `fk`, `magnetisation`, `neg_energy` |
+| Coordinates | `cnn`, `size_perimeter`, `lgcs`, `fk`, `magnetisation` (`neg_energy` dropped and `size_perimeter` added on 2026-11-12, stage 8d) |
 | CNN | The 21 existing checkpoints are kept. Model keys, data subset and split are frozen |
 | Training subset | Uniform in p_B, drawn at random within each p_B bin. It is never stratified on LGCS, now or after retraining: that would bias the test-set fidelity of `lgcs` and `fk` |
 | FK | Periodic boundaries, mean largest cluster over 8 bond draws |
-| Energy | `neg_energy` = -(bond energy - h * magnetisation) per site, so it is higher in the stable phase |
+| Energy | Not a coordinate (stage 8d): its committor fidelity was near zero and its MSM bounds could not be set consistently |
+| Size + perimeter | `size_perimeter` = a n + b P + c of the largest geometric cluster, the linear predictor of a logistic model of p_B fitted per condition by maximum likelihood on the training rows (stage 8d) |
 | MSM counts | Unweighted. `seed_weight` in the trajectory files is not read |
 | Lag | Shortest lag on a plateau of the slowest implied timescale (threshold 0.1). No published-lag table |
 | States | 40 for `cnn`, 20 for every other coordinate |
@@ -242,6 +243,64 @@ Three commits, each after you have looked at the figures:
 - 8b, lag: `lagtime.py` (ITS and rate against lag), `its_diagnostic.py`, `transition_path_time.py`.
 - 8c, supplement: `mle.py`, `parameter_search.py`, `saliency.py` (same-LGCS pair; reports the
   true and predicted committor only).
+
+## Stage 8d: drop the energy, add size and perimeter (2026-11-12)
+
+Reviewer request: a coordinate combining cluster size and perimeter, between LGCS and pB-NN.
+
+- `neg_energy` is removed everywhere: the coordinate, its MSM bound rule, its plot style, and
+  its columns, MSM files and rows in `output/`.
+- `coordinates.size_and_perimeter`: size n and perimeter P (bonds from the cluster to down
+  spins, holes included) of the largest geometric cluster. `fit_size_perimeter`: (a, b, c)
+  of p_B = sigma(a n + b P + c) by maximum binomial likelihood on the training rows of the
+  split. The coordinate is a n + b P + c (not the probability, so it does not saturate); its
+  states and bounds follow the rules for `fk` and `magnetisation` (20 states, q_B tied to
+  `lgcs_qB`). The coefficients are written to `output/tables/size_perimeter_fit.csv` when the
+  labelled column is built, and read by the trajectory build.
+- `scripts/figures/size_perimeter.py`: `size_perimeter_map` (labelled configurations in the
+  (n, P) plane coloured by p_B, with the fitted isocommittor lines) and
+  `size_perimeter_weights` (b / a for every condition).
+
+- `size_perimeter_its` = n + lambda P, the same two features combined without the committor
+  (the fitted coordinate needs p_B, which a method should not have to know). For each condition
+  `analysis.scan_size_perimeter` builds the MSM on n + lambda P for lambda from -1 to 3 in
+  steps of 0.1. The timescale of each is the mean slowest implied timescale over the lag
+  selected for lambda = 0 and its two neighbours; `choose_lambda` takes the longest after a
+  3-point running mean over lambda. Both damp noise: in a first trial (one lag, plain
+  maximum, lambda up to 1) the slowest condition, 0.511_0.028 with reference lag 4096, jumped
+  by up to 20% between neighbouring lambdas and the maximum fell on one such jump, while
+  0.511_0.058 and 0.526_0.070 gave smooth curves: penalising P (lambda < 0) shortened the
+  timescale by up to 30-45%, and lambda of 0.7 to 1 lengthened it by 4-8%. At the slowest
+  conditions the choice is still limited by noise. `scripts/scan_size_perimeter.py` writes the scan to
+  `output/tables/size_perimeter_its_scan.csv` and the column into both tables, from the
+  stored `lgcs` and `perimeter` columns (P is a new stored input, in `coordinates.COMPUTED`
+  but not on the ladder). It runs between the table build and the MSMs (`run_all.sh`).
+  `msm.timescales` gives the timescales and selected lag without the rates; `msm.analyse` is
+  built on the same code and unchanged in its results.
+- The fitted coordinate is the best case for any linear combination of n and P (it maximises
+  the likelihood of p_B), so the ITS-chosen one can at most match it in committor fidelity.
+  In a first look on six conditions the fitted one already matched LGCS (omega^2 equal to
+  the third decimal), and at fixed n a larger P went with a higher p_B (Spearman about +0.2).
+
+Check: n equals the stored `lgcs` on every labelled grid; P is right on hand-made grids (a
+lone spin, a square, a stripe across the boundary, a cluster with a hole).
+
+**To read (user's note, 2026-11-12): how choosing lambda by the implied timescale works.**
+- The variational principle for Markov processes: the slowest timescale of an MSM on any
+  coordinate is at most the true one, so a longer one means a better coordinate. Noé and
+  Nüske, Multiscale Model. Simul. 11, 635 (2013); Nüske et al., J. Chem. Theory Comput. 10,
+  1739 (2014). For non-reversible or non-equilibrium data, VAMP: Wu and Noé, J. Nonlinear
+  Sci. 30, 23 (2020). TICA, the linear-combination version: Pérez-Hernández et al., J. Chem.
+  Phys. 139, 015102 (2013).
+- Caveats for this use: the bound is proved for reversible equilibrium dynamics, and our
+  data are short runs from chosen seeds with B made absorbing, so here it is a heuristic.
+  With B absorbing, the slowest timescale is close to the mean time to leave A, so
+  maximising it is close to choosing the lambda with the slowest MSM rate. That is only the
+  right direction when the MSM overestimates the rate (as for `cnn` and `lgcs`, J/J_BF just
+  above 1, but not `magnetisation` in the fast regime).
+- For the fitted coordinate: likelihood maximisation of reaction coordinates, Peters and
+  Trout, J. Chem. Phys. 125, 054108 (2006).
+- The references are from memory: check them before citing.
 
 ## Stage 9: full run, README, data
 

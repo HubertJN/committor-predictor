@@ -1,7 +1,7 @@
 """The two datasets built from GASP's files, which everything downstream reads.
 
 Grids stay in HDF5. Numbers go in tables with one row per configuration and one
-column per coordinate (committor.coordinates.NAMES).
+column per coordinate (committor.coordinates.COMPUTED, then size_perimeter_its).
 
 Labelled set (output/labelled/)
 -------------------------------
@@ -11,6 +11,11 @@ The configurations with a brute-force committor, from GASP's training file:
 Row i of the table is grid i of the HDF5 file and row i of the GASP file. Only
 the grids, pb and pb_err are taken from GASP. The train/validation/test split is
 not stored: it is committor.training_data.split_labels(pb).
+
+Building the size_perimeter column fits its coefficients on the training rows
+and writes them, one row per condition, to output/tables/size_perimeter_fit.csv
+(beta, h, a, b, c, the mean negative log-likelihood nll and the number of
+training rows n_train); the trajectory table reads them from there.
 
 Trajectory table (output/coordinates/trajectories_{tag}.parquet)
 ----------------------------------------------------------------
@@ -51,9 +56,41 @@ def _net(tag, name):
     return modellib.load_model(paths.model_file(tag)) if name == "cnn" else None
 
 
+def size_perimeter_fits():
+    """output/tables/size_perimeter_fit.csv, one row per condition (empty if not yet written)."""
+    path = paths.size_perimeter_fit_file()
+    return pd.read_csv(path) if path.exists() else pd.DataFrame(
+        columns=["beta", "h", "a", "b", "c", "nll", "n_train"])
+
+
+def _coefficients(beta, h, name):
+    """The fitted size_perimeter coefficients of the condition (beta, h); None for other names."""
+    if name != "size_perimeter":
+        return None
+    fits = size_perimeter_fits()
+    row = fits[np.isclose(fits["beta"], beta) & np.isclose(fits["h"], h)]
+    if row.empty:
+        raise ValueError(f"no size_perimeter fit for beta={beta}, h={h}; build the labelled set first")
+    return row.iloc[0][["a", "b", "c"]].to_dict()
+
+
+def _fit_size_perimeter(table, grids, beta, h):
+    """Fit size_perimeter on the training rows and record the coefficients."""
+    train = (training_data.split_labels(table["pb"]) == "train").to_numpy()
+    fit = coordinates.fit_size_perimeter(coordinates.size_and_perimeter(grids[train]),
+                                         table["pb"].to_numpy()[train])
+    fits = size_perimeter_fits()
+    fits = fits[~(np.isclose(fits["beta"], beta) & np.isclose(fits["h"], h))]
+    row = pd.DataFrame([{"beta": beta, "h": h, **fit, "n_train": int(train.sum())}])
+    fits = pd.concat([fits, row]) if len(fits) else row
+    path = paths.size_perimeter_fit_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fits.sort_values(["beta", "h"]).to_csv(path, index=False)
+
+
 # ---------------------------------------------------------------- labelled set
 
-def build_labelled(tag, names=coordinates.NAMES, workers=1):
+def build_labelled(tag, names=coordinates.COMPUTED, workers=1):
     """Write the labelled pair of `tag`, adding the coordinates in `names` not yet in the table.
 
     Parameters
@@ -92,9 +129,11 @@ def build_labelled(tag, names=coordinates.NAMES, workers=1):
     for name in names:
         if name in table:
             continue
+        if name == "size_perimeter":
+            _fit_size_perimeter(table, grids, beta, h)
         table[name] = coordinates.evaluate(
-            name, grids, beta=beta, h=h, indices=table["row"].to_numpy(),
-            net=_net(tag, name), workers=workers,
+            name, grids, beta=beta, indices=table["row"].to_numpy(),
+            net=_net(tag, name), coefficients=_coefficients(beta, h, name), workers=workers,
         )
         table.to_csv(table_path, index=False)
         logger.info("[%s] labelled: %s done", tag, name)
@@ -157,10 +196,11 @@ def _trajectory_column(tag, name, source, info, workers):
     beta, h = float(info["attrs"]["beta"]), float(info["attrs"]["h"])
     replicas, n_lags = info["replicas"], len(info["lags"])
     net = _net(tag, name)
+    coefficients = _coefficients(beta, h, name)
 
     def evaluate(grids, indices):
-        return coordinates.evaluate(name, grids, beta=beta, h=h, indices=indices, net=net,
-                                    workers=workers)
+        return coordinates.evaluate(name, grids, beta=beta, indices=indices, net=net,
+                                    coefficients=coefficients, workers=workers)
 
     def frames(dataset, offset):
         """Values of every frame of `dataset`, shape (n, replicas, n_lags)."""
@@ -186,7 +226,7 @@ def _trajectory_column(tag, name, source, info, workers):
     return np.concatenate((basin[::-1], seeded)).astype(np.float32).ravel()
 
 
-def build_trajectories(tag, names=coordinates.NAMES, workers=10):
+def build_trajectories(tag, names=coordinates.COMPUTED, workers=10):
     """Write the trajectory table of `tag`, adding the coordinates in `names` not yet in it.
 
     A coordinate is computed on every configuration before the file is
@@ -227,6 +267,20 @@ def build_trajectories(tag, names=coordinates.NAMES, workers=10):
         table.to_parquet(out, index=False)
         logger.info("[%s] trajectories: %s done", tag, name)
     return out
+
+
+def add_size_perimeter_its(tag, lam):
+    """Write size_perimeter_its = lgcs + lam * perimeter into both tables of `tag`.
+
+    Built from the stored lgcs and perimeter columns, so no grid is read; an
+    existing column is replaced.
+    """
+    labelled = read_labelled(tag)
+    labelled["size_perimeter_its"] = labelled["lgcs"] + lam * labelled["perimeter"]
+    labelled.to_csv(paths.labelled_file(tag), index=False)
+    table = pd.read_parquet(paths.coordinates_file(tag))
+    table["size_perimeter_its"] = (table["lgcs"] + lam * table["perimeter"]).astype(np.float32)
+    table.to_parquet(paths.coordinates_file(tag), index=False)
 
 
 def read_trajectories(tag, name):

@@ -256,24 +256,24 @@ def select_lag(lags, plateau, ck_error, threshold=PLATEAU_THRESHOLD):
     return int(min((s[1], s[2]) for s in scores)[1]), False
 
 
-def analyse(counts, L, rng, n_bootstrap=1000, plateau_threshold=PLATEAU_THRESHOLD):
-    """Rate and diagnostics at every lag, and the selected lag.
+def timescales(counts, plateau_threshold=PLATEAU_THRESHOLD):
+    """Implied timescales at every lag and the selected lag, without the rates.
 
     Parameters
     ----------
     counts : dict of int -> numpy.ndarray
-        Count matrix for each lag.
-    L : int
-    rng : numpy.random.Generator
-        Used for the bootstrap, lag by lag in increasing order.
-    n_bootstrap : int
     plateau_threshold : float
 
     Returns
     -------
-    dict with per-lag arrays (lags, rate, rate_low, rate_high, timescales,
-    plateau, ck_error, n_lumped, retention) and selected_lag, has_plateau.
+    dict with lags, timescales (n_lags, 3), selected_lag and has_plateau.
     """
+    result = _lag_analysis(counts, plateau_threshold)
+    return {key: result[key] for key in ("lags", "timescales", "selected_lag", "has_plateau")}
+
+
+def _lag_analysis(counts, plateau_threshold):
+    """Lumping, transition matrices, timescales, plateau, CK error and lag selection."""
     lags = sorted(counts)
     lumped, n_lumped, retention, T, its = {}, {}, {}, {}, {}
     for lag in lags:
@@ -298,21 +298,13 @@ def analyse(counts, L, rng, n_bootstrap=1000, plateau_threshold=PLATEAU_THRESHOL
         else:
             ck_error[lag] = np.inf
 
-    rate, low, high = [], [], []
-    for lag in lags:
-        rate.append(rate_from_transition_matrix(T[lag], lag, L))
-        lo, hi = rate_interval(lumped[lag], lag, L, rng, n_samples=n_bootstrap)
-        low.append(lo)
-        high.append(hi)
-
     selected, has_plateau = select_lag(
         lags, plateau, ck_error, threshold=plateau_threshold
     )
     return {
         "lags": np.asarray(lags),
-        "rate": np.asarray(rate),
-        "rate_low": np.asarray(low),
-        "rate_high": np.asarray(high),
+        "lumped": lumped,
+        "T": T,
         "timescales": np.asarray([its[lag] for lag in lags]),
         "plateau": np.asarray([plateau[lag] for lag in lags]),
         "ck_error": np.asarray([ck_error[lag] for lag in lags]),
@@ -320,4 +312,40 @@ def analyse(counts, L, rng, n_bootstrap=1000, plateau_threshold=PLATEAU_THRESHOL
         "retention": np.asarray([retention[lag] for lag in lags]),
         "selected_lag": selected,
         "has_plateau": has_plateau,
+    }
+
+
+def analyse(counts, L, rng, n_bootstrap=1000, plateau_threshold=PLATEAU_THRESHOLD):
+    """Rate and diagnostics at every lag, and the selected lag.
+
+    Parameters
+    ----------
+    counts : dict of int -> numpy.ndarray
+        Count matrix for each lag.
+    L : int
+    rng : numpy.random.Generator
+        Used for the bootstrap, lag by lag in increasing order.
+    n_bootstrap : int
+    plateau_threshold : float
+
+    Returns
+    -------
+    dict with per-lag arrays (lags, rate, rate_low, rate_high, timescales,
+    plateau, ck_error, n_lumped, retention) and selected_lag, has_plateau.
+    """
+    result = _lag_analysis(counts, plateau_threshold)
+    lumped, T = result.pop("lumped"), result.pop("T")
+    rate, low, high = [], [], []
+    for lag in result["lags"]:
+        rate.append(rate_from_transition_matrix(T[lag], lag, L))
+        lo, hi = rate_interval(lumped[lag], lag, L, rng, n_samples=n_bootstrap)
+        low.append(lo)
+        high.append(hi)
+    return {
+        "lags": result["lags"],
+        "rate": np.asarray(rate),
+        "rate_low": np.asarray(low),
+        "rate_high": np.asarray(high),
+        **{key: result[key] for key in ("timescales", "plateau", "ck_error", "n_lumped",
+                                        "retention", "selected_lag", "has_plateau")},
     }

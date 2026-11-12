@@ -26,8 +26,8 @@ def main():
     which = p.add_mutually_exclusive_group(required=True)
     which.add_argument("--tags", nargs="+", help="conditions, e.g. 0.550_0.070")
     which.add_argument("--all", action="store_true", help="every condition in conditions.csv")
-    p.add_argument("--coordinates", nargs="+", default=list(coordinates.NAMES),
-                   choices=coordinates.NAMES)
+    p.add_argument("--coordinates", nargs="+", default=list(coordinates.COMPUTED),
+                   choices=coordinates.COMPUTED)
     p.add_argument("--only", choices=("labelled", "trajectories"),
                    help="build only one of the two datasets")
     p.add_argument("--workers", type=int, default=10, help="processes for FK")
