@@ -6,16 +6,9 @@ value per grid.
     cnn                 committor predicted by the CNN of the condition
     size_perimeter      a n + b P + c, with n the size and P the perimeter of the
                         largest geometric cluster, (a, b, c) fitted to p_B per condition
-    size_perimeter_its  n + lambda P, with lambda chosen per condition without p_B:
-                        the value that maximises the MSM's slowest implied
-                        timescale (committor.analysis.scan_size_perimeter)
     lgcs                largest geometric cluster of up spins
     fk                  mean largest Fortuin-Kasteleyn cluster of up spins
     magnetisation       mean spin
-
-NAMES is the ladder. COMPUTED is what evaluate computes from grids: the ladder
-less size_perimeter_its, which is built from the lgcs and perimeter columns
-after the scan, plus the perimeter P itself, stored as an input to that scan.
 
 Conventions
 -----------
@@ -43,8 +36,7 @@ from scipy.optimize import minimize
 
 from committor import model as modellib
 
-NAMES = ("cnn", "size_perimeter", "size_perimeter_its", "lgcs", "fk", "magnetisation")
-COMPUTED = ("cnn", "size_perimeter", "lgcs", "fk", "magnetisation", "perimeter")
+NAMES = ("cnn", "size_perimeter", "lgcs", "fk", "magnetisation")
 FK_SEED = 12345
 FK_DRAWS = 8
 
@@ -297,7 +289,7 @@ def evaluate(name, grids, beta=None, indices=None, net=None, coefficients=None, 
     Parameters
     ----------
     name : str
-        One of COMPUTED.
+        One of NAMES.
     grids : numpy.ndarray, shape (n, L, L)
     beta : float
         Needed for fk.
@@ -324,6 +316,4 @@ def evaluate(name, grids, beta=None, indices=None, net=None, coefficients=None, 
         return fk(grids, beta, indices=indices, workers=workers)
     if name == "magnetisation":
         return magnetisation(grids)
-    if name == "perimeter":
-        return size_and_perimeter(grids)[:, 1]
-    raise ValueError(f"unknown coordinate {name!r}; expected one of {COMPUTED}")
+    raise ValueError(f"unknown coordinate {name!r}; expected one of {NAMES}")

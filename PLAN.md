@@ -261,31 +261,28 @@ Reviewer request: a coordinate combining cluster size and perimeter, between LGC
   (n, P) plane coloured by p_B, with the fitted isocommittor lines) and
   `size_perimeter_weights` (b / a for every condition).
 
-- `size_perimeter_its` = n + lambda P, the same two features combined without the committor
-  (the fitted coordinate needs p_B, which a method should not have to know). For each condition
-  `analysis.scan_size_perimeter` builds the MSM on n + lambda P for lambda from -1 to 3 in
-  steps of 0.1. The timescale of each is the mean slowest implied timescale over the lag
-  selected for lambda = 0 and its two neighbours; `choose_lambda` takes the longest after a
-  3-point running mean over lambda. Both damp noise: in a first trial (one lag, plain
-  maximum, lambda up to 1) the slowest condition, 0.511_0.028 with reference lag 4096, jumped
-  by up to 20% between neighbouring lambdas and the maximum fell on one such jump, while
-  0.511_0.058 and 0.526_0.070 gave smooth curves: penalising P (lambda < 0) shortened the
-  timescale by up to 30-45%, and lambda of 0.7 to 1 lengthened it by 4-8%. At the slowest
-  conditions the choice is still limited by noise. `scripts/scan_size_perimeter.py` writes the scan to
-  `output/tables/size_perimeter_its_scan.csv` and the column into both tables, from the
-  stored `lgcs` and `perimeter` columns (P is a new stored input, in `coordinates.COMPUTED`
-  but not on the ladder). It runs between the table build and the MSMs (`run_all.sh`).
-  `msm.timescales` gives the timescales and selected lag without the rates; `msm.analyse` is
-  built on the same code and unchanged in its results.
-- The fitted coordinate is the best case for any linear combination of n and P (it maximises
-  the likelihood of p_B), so the ITS-chosen one can at most match it in committor fidelity.
-  In a first look on six conditions the fitted one already matched LGCS (omega^2 equal to
-  the third decimal), and at fixed n a larger P went with a higher p_B (Spearman about +0.2).
+- Tried and dropped (2026-11-12, the user's decision: use the fitted version only):
+  `size_perimeter_its` = n + lambda P with lambda chosen without p_B, as the value that
+  maximised the MSM's slowest implied timescale (lambda from -1 to 3; timescale averaged over
+  the reference lag and its neighbours, then a running mean over lambda). Lambda came out
+  positive at 19 of 21 conditions but was poorly fixed (0.1 to 1.7) because the timescale was
+  nearly flat for lambda > 0 (gain over LGCS 0-9%); penalising P shortened it by up to 75%.
+  Its fidelity was lower than the fitted one (median omega^2 0.984 against 0.992), its rate
+  ratio geometric mean 1.002, median |ln r| 0.052. The code was removed (in git history at
+  `40d4af3`).
+- Results of the fitted coordinate (provisional CNN, full run): median omega^2 0.992 and
+  residual 0.027, the same as LGCS (0.992, 0.026): the perimeter adds almost nothing about
+  the committor beyond the size. b / a is small and positive at every condition (0.03 to
+  0.18), the opposite sign to the nucleation energy 2P - 2hn (-1/h). Rate ratio geometric
+  mean 1.017; median |ln r| 0.091 against 0.046 for LGCS, mostly from shorter selected lags
+  (e.g. 128 against 512 at 0.550_0.070).
+- Without the energy, the correlation of ln rate error with ln residual over the ladder is
+  r = 0.11 (it was 0.61 with the energy, which drove it).
 
 Check: n equals the stored `lgcs` on every labelled grid; P is right on hand-made grids (a
 lone spin, a square, a stripe across the boundary, a cluster with a hole).
 
-**To read (user's note, 2026-11-12): how choosing lambda by the implied timescale works.**
+**To read (user's note, 2026-11-12): how choosing lambda by the implied timescale works** (for the dropped `size_perimeter_its`; kept in case it comes back).
 - The variational principle for Markov processes: the slowest timescale of an MSM on any
   coordinate is at most the true one, so a longer one means a better coordinate. Noé and
   Nüske, Multiscale Model. Simul. 11, 635 (2013); Nüske et al., J. Chem. Theory Comput. 10,

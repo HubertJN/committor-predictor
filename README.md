@@ -8,7 +8,6 @@ state model (MSM) whose nucleation rate is compared with brute force.
 |------------------|---------------------------------------------------------|
 | `cnn`            | committor predicted by a convolutional network (p_B-NN) |
 | `size_perimeter` | a n + b P + c, from the size n and perimeter P of the largest geometric cluster; (a, b, c) of a logistic model of p_B fitted by maximum likelihood per condition |
-| `size_perimeter_its` | n + λ P, with λ chosen per condition without p_B: the value that maximises the MSM's slowest implied timescale |
 | `lgcs`           | largest geometric cluster of up spins                   |
 | `fk`             | mean largest Fortuin-Kasteleyn cluster (8 bond draws)   |
 | `magnetisation`  | mean spin                                               |
@@ -49,15 +48,14 @@ Everything is written under `output/` (not in git).
 
 | step | command | writes |
 |------|---------|--------|
-| 1 | `python scripts/build_database.py --all --only labelled --coordinates size_perimeter lgcs fk magnetisation perimeter` | `output/labelled/`: `grids_{tag}.hdf5` and `labelled_{tag}.csv` (p_B and the coordinates of every labelled configuration); `output/tables/size_perimeter_fit.csv` (the fitted coefficients) |
+| 1 | `python scripts/build_database.py --all --only labelled --coordinates size_perimeter lgcs fk magnetisation` | `output/labelled/`: `grids_{tag}.hdf5` and `labelled_{tag}.csv` (p_B and the coordinates of every labelled configuration); `output/tables/size_perimeter_fit.csv` (the fitted coefficients) |
 | 2 | `python scripts/train.py --all` | `models/`: the CNN of each condition (about 3 h each; skipped where a model exists) |
 | 3 | `python scripts/build_database.py --all` | the `cnn` column of the labelled tables, and `output/coordinates/trajectories_{tag}.parquet` (every coordinate on every trajectory frame; about 30 min per condition) |
-| 4 | `python scripts/scan_size_perimeter.py --all` | `output/tables/size_perimeter_its_scan.csv` (the slowest implied timescale for every λ) and the `size_perimeter_its` column of both tables |
-| 5 | `python scripts/run_msm.py --all` | `output/msm/`: count matrices, per-lag analysis, and `rates.csv` |
-| 6 | `python scripts/tables/fidelity.py`, `python scripts/tables/rate_table.py` | `output/tables/` |
-| 7 | `python scripts/figures/<name>.py` | `output/figures/<name>.svg` |
+| 4 | `python scripts/run_msm.py --all` | `output/msm/`: count matrices, per-lag analysis, and `rates.csv` |
+| 5 | `python scripts/tables/fidelity.py`, `python scripts/tables/rate_table.py` | `output/tables/` |
+| 6 | `python scripts/figures/<name>.py` | `output/figures/<name>.svg` |
 
-With trained models in place, `scripts/run_all.sh` runs steps 3 to 7.
+With trained models in place, `scripts/run_all.sh` runs steps 3 to 6.
 
 ## Figures
 
@@ -72,7 +70,7 @@ With trained models in place, `scripts/run_all.sh` runs steps 3 to 7.
 | `mle.py` | brute-force nucleated fraction with the fitted rate |
 | `parameter_search.py` | CNN error over the architecture scan (`config/parameter_search.csv`) |
 | `saliency.py` | what the CNN looks at, for two configurations with the same LGCS |
-| `size_perimeter.py` | the two size and perimeter coordinates: p_B over (n, P) with the fitted isocommittor lines; the perimeter weight of each against the field; the timescale scan over λ |
+| `size_perimeter.py` | the size and perimeter fit: p_B over (n, P) with its isocommittor lines, and the fitted perimeter weight against the field |
 
 ## Layout
 

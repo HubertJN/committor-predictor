@@ -10,8 +10,7 @@ FONT_SIZE = 13
 # coordinates from the highest committor fidelity to the lowest
 STYLES = {
     "cnn": {"label": r"$p_B$-NN", "marker": "o", "color": "#1F77B4"},
-    "size_perimeter": {"label": r"Size + perimeter ($p_B$ fit)", "marker": "P", "color": "#8C564B"},
-    "size_perimeter_its": {"label": "Size + perimeter (ITS)", "marker": "X", "color": "#E377C2"},
+    "size_perimeter": {"label": "Size + perimeter", "marker": "P", "color": "#8C564B"},
     "lgcs": {"label": "LGCS", "marker": "s", "color": "#2CA02C"},
     "fk": {"label": "FK", "marker": "^", "color": "#9467BD"},
     "magnetisation": {"label": "Magnetisation", "marker": "D", "color": "#FF7F0E"},

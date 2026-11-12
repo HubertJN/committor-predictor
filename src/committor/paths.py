@@ -79,9 +79,5 @@ def size_perimeter_fit_file():
     return OUTPUT / "tables" / "size_perimeter_fit.csv"
 
 
-def size_perimeter_scan_file():
-    return OUTPUT / "tables" / "size_perimeter_its_scan.csv"
-
-
 def figure_dir():
     return OUTPUT / "figures"

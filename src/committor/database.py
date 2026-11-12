@@ -1,7 +1,7 @@
 """The two datasets built from GASP's files, which everything downstream reads.
 
 Grids stay in HDF5. Numbers go in tables with one row per configuration and one
-column per coordinate (committor.coordinates.COMPUTED, then size_perimeter_its).
+column per coordinate (committor.coordinates.NAMES).
 
 Labelled set (output/labelled/)
 -------------------------------
@@ -90,7 +90,7 @@ def _fit_size_perimeter(table, grids, beta, h):
 
 # ---------------------------------------------------------------- labelled set
 
-def build_labelled(tag, names=coordinates.COMPUTED, workers=1):
+def build_labelled(tag, names=coordinates.NAMES, workers=1):
     """Write the labelled pair of `tag`, adding the coordinates in `names` not yet in the table.
 
     Parameters
@@ -226,7 +226,7 @@ def _trajectory_column(tag, name, source, info, workers):
     return np.concatenate((basin[::-1], seeded)).astype(np.float32).ravel()
 
 
-def build_trajectories(tag, names=coordinates.COMPUTED, workers=10):
+def build_trajectories(tag, names=coordinates.NAMES, workers=10):
     """Write the trajectory table of `tag`, adding the coordinates in `names` not yet in it.
 
     A coordinate is computed on every configuration before the file is
@@ -267,35 +267,3 @@ def build_trajectories(tag, names=coordinates.COMPUTED, workers=10):
         table.to_parquet(out, index=False)
         logger.info("[%s] trajectories: %s done", tag, name)
     return out
-
-
-def add_size_perimeter_its(tag, lam):
-    """Write size_perimeter_its = lgcs + lam * perimeter into both tables of `tag`.
-
-    Built from the stored lgcs and perimeter columns, so no grid is read; an
-    existing column is replaced.
-    """
-    labelled = read_labelled(tag)
-    labelled["size_perimeter_its"] = labelled["lgcs"] + lam * labelled["perimeter"]
-    labelled.to_csv(paths.labelled_file(tag), index=False)
-    table = pd.read_parquet(paths.coordinates_file(tag))
-    table["size_perimeter_its"] = (table["lgcs"] + lam * table["perimeter"]).astype(np.float32)
-    table.to_parquet(paths.coordinates_file(tag), index=False)
-
-
-def read_trajectories(tag, name):
-    """One coordinate along every trajectory of `tag`.
-
-    Returns
-    -------
-    lags : numpy.ndarray of int, shape (n_lags + 1,), starting with 0
-    seeded : numpy.ndarray, shape (n_seeds * replicas, n_lags + 1)
-        Trajectories started from the seeds, in order of traj.
-    basin : numpy.ndarray, shape (n_basin * replicas, n_lags + 1)
-        Trajectories started from the all-down grid.
-    """
-    table = pd.read_parquet(paths.coordinates_file(tag), columns=["traj", "lag", name])
-    n_lags = int((table["traj"] == table["traj"].iloc[0]).sum())
-    values = table[name].to_numpy().reshape(-1, n_lags)
-    is_basin = table["traj"].to_numpy().reshape(-1, n_lags)[:, 0] < 0
-    return table["lag"].to_numpy()[:n_lags].astype(int), values[~is_basin], values[is_basin]
