@@ -20,7 +20,7 @@ Acceptance is by looking at the figures; numbers may differ from the old manuscr
 | Size + perimeter | `size_perimeter` = a n + b P + c of the largest geometric cluster, the linear predictor of a logistic model of p_B fitted per condition by maximum likelihood on the training rows (stage 8d) |
 | MSM counts | Unweighted. `seed_weight` in the trajectory files is not read |
 | Lag | Shortest lag on a plateau of the slowest implied timescale (threshold 0.1). No published-lag table |
-| States | 40 for `cnn`, 20 for every other coordinate |
+| States | 20 equal-width states for every coordinate, in its MSM scale: its own units, except `cnn` in log-odds (stage 8e) |
 | Output | Everything the package writes goes under git-ignored `output/`: `labelled/`, `coordinates/`, `msm/`, `tables/`, and `figures/` for every figure |
 | Data | One git-ignored `data/` folder. Symlinks for now, real files at the end (stage 9) |
 | Figures kept | nucleation rates, rate table, conditional committor, fidelity ladder, lag sensitivity, ITS and rate against lag, ITS diagnostic, transition path time, MLE fit, parameter search, saliency |
@@ -298,6 +298,35 @@ lone spin, a square, a stripe across the boundary, a cluster with a hole).
 - For the fitted coordinate: likelihood maximisation of reaction coordinates, Peters and
   Trout, J. Chem. Phys. 125, 054108 (2006).
 - The references are from memory: check them before citing.
+
+## Stage 8e: one MSM construction for every coordinate (2026-11-12)
+
+Prompted by reviewer 1, point 2. With the old setup pB-NN's short-lag timescale shortfall
+(t_BF / t_1 at 8 sweeps) was larger than LGCS's in 18 of 21 conditions, the reverse of old
+Fig. S2. Checks in the scratchpad showed the shortfall moves 5-10x with how the states are
+cut, so it says little about coordinate quality; the literature treats short-lag timescales
+as discretisation error and picks the lag on the plateau (Prinz et al. 2011).
+
+Now every coordinate gets the same construction, which is standard: `msm.N_BINS` = 20
+equal-width states between q_A and q_B; q_A the 0.85 quantile 8 sweeps after an all-down start
+(no floor); q_B tied to `lgcs_qB` (the mean of the coordinate over labelled configurations
+near it; LGCS itself uses `lgcs_qB`); the usual lag rule. The brute-force rate counts a
+nucleation by the largest cluster (up_threshold 2048), so tying B to the LGCS bound keeps
+the MSM's B consistent with the reference; in committor terms it is mean p_B of about 0.998
+for every coordinate. The only per-coordinate choice is the scale: `cnn` is used as its
+log-odds (`analysis.msm_scale`), the argument of the sigmoid as in likelihood-maximised
+reaction coordinates (Peters and Trout); `size_perimeter` is already one. Removed:
+`CNN_BINS` (40), `CNN_QB` (0.995), `CNN_QA_FLOOR` (0.01). The tables keep p.
+
+Tested before the change (all coordinates; scratchpad):
+- `cnn` in p with 20 equal states and no floor: J/J_BF 1.19 (1.64 slow), because equal
+  states in p put the pre-barrier region into one state. In log-odds: 1.013, median |ln r|
+  0.023, 95% within the 95% uncertainty; shortfall 4.3x / 20x (intermediate / slow), against
+  LGCS 3.9x / 13x. Its q_A lands at p_B of about 0.0067, the committor level of LGCS's q_A.
+- q_B from each coordinate's own stable mode (0.15 quantile of the flipped mode at the
+  longest lag): rates 3.5-4.6x off for every coordinate, because that edge is the fully
+  flipped lattice and the barrier falls into one or two of 20 states. B has to be the
+  committed edge, not the stable phase.
 
 ## Stage 9: full run, README, data
 

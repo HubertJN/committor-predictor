@@ -2,7 +2,8 @@
 
 For each condition and coordinate, writes the count matrices and the per-lag
 analysis to output/msm/ (counts_{tag}_{name}.npz, msm_{tag}_{name}.npz) and one
-row to output/msm/rates.csv: the state bounds q_A and q_B, the selected lag, the
+row to output/msm/rates.csv: the state bounds q_A and q_B (in the coordinate's MSM
+scale, committor.analysis.msm_scale: the log-odds for cnn), the selected lag, the
 rate at that lag with its 95% interval, the brute-force rate with its interval
 and mean nucleation time t_bf = 1 / lambda, and the ratio of the two rates.
 Rows already in rates.csv for other conditions or coordinates are kept. A

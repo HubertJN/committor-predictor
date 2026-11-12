@@ -43,30 +43,24 @@ import numpy as np
 from deeptime.markov.msm import MarkovStateModel
 from deeptime.markov.tools.analysis import mfpt
 
-CNN_BINS = 40
-CLUSTER_BINS = 20
+N_BINS = 20
 BASIN_QUANTILE = 0.85
 BASIN_LAG = 8
-CNN_QA_FLOOR = 0.01
-CNN_QB = 0.995
 RETENTION_THRESHOLD = 0.5
 PLATEAU_THRESHOLD = 0.1
 
 
 # ---------------------------------------------------------------- states
 
-def parent_basin_bound(basin_values, floor=None):
+def parent_basin_bound(basin_values):
     """q_A: the BASIN_QUANTILE quantile of the coordinate BASIN_LAG sweeps after an all-down start.
 
     Parameters
     ----------
     basin_values : numpy.ndarray
         Coordinate of the basin reference frames at lag BASIN_LAG.
-    floor : float, optional
-        Lower limit on q_A (CNN_QA_FLOOR for the learned committor).
     """
-    q_A = float(np.quantile(basin_values, BASIN_QUANTILE))
-    return max(q_A, floor) if floor is not None else q_A
+    return float(np.quantile(basin_values, BASIN_QUANTILE))
 
 
 def state_edges(q_A, q_B, n_bins):
