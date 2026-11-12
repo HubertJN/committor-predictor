@@ -16,6 +16,9 @@ STYLES = {
     "neg_energy": {"label": "Energy", "marker": "v", "color": "#7F7F7F"},
 }
 REGIME_COLORS = {"fast": "#D62728", "intermediate": "#2CA02C", "slow": "#1F77B4"}
+# computed and kept in the tables, but left out of the figures: the energy's committor
+# fidelity is near zero and its MSM bounds and rates are not meaningful
+NOT_PLOTTED = ("neg_energy",)
 
 
 def set_style():
@@ -48,9 +51,15 @@ def load_msm(tag, name):
         return {key: d[key] for key in d.files}
 
 
-def coordinates_in(table):
-    """The coordinates present in `table`, in the order of STYLES."""
-    return [name for name in STYLES if name in set(table["coordinate"])]
+def coordinates_in(table, plotted=True):
+    """The coordinates present in `table`, in the order of STYLES.
+
+    With plotted (the default, for figures) the coordinates in NOT_PLOTTED are left out;
+    tables pass plotted=False to list every coordinate.
+    """
+    present = set(table["coordinate"])
+    return [name for name in STYLES
+            if name in present and not (plotted and name in NOT_PLOTTED)]
 
 
 def save(fig, name):
