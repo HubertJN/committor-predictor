@@ -7,7 +7,7 @@ python scripts/build_database.py --all
 python -W ignore scripts/run_msm.py --all
 python scripts/tables/fidelity.py
 python scripts/tables/rate_table.py
-for figure in nucleation conditional_committor fidelity_ladder lagtime its_diagnostic \
+for figure in nucleation conditional_committor fidelity_ladder lagtime rate_lag its_diagnostic \
               transition_path_time mle parameter_search data_size saliency size_perimeter; do
     python -W ignore scripts/figures/$figure.py
 done
