@@ -39,6 +39,7 @@ def read_info(path):
             "seed_attrs": f["seed_attrs"][()],
             "n_seeds": f["frames"].shape[0],
             "replicas": f["frames"].shape[1],
+            "n_basin": f["basin_frames"].shape[0],
         }
 
 

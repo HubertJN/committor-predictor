@@ -30,11 +30,19 @@ stay there:
 Rows are sorted by (traj, lag) and every trajectory has every lag, so a column
 reshapes to (n_trajectories, n_lags + 1); see read_trajectories.
 
+If the trajectory file gains lags or seeds (scripts/merge_trajectories.py), the
+build keeps the values of the rows the table already has and computes only the
+new rows.
+
 FK draws are seeded by a global index of the configuration (see
 committor.coordinates.fk): the row for the labelled set (and so for the seeds,
 which are rows of it), FRAME_OFFSET + the flat index [s, r, k] for the frames
-and BASIN_OFFSET + the flat index for the basin frames. The values therefore do
-not depend on how the work is split.
+and BASIN_OFFSET + the flat index for the basin frames, where k and the flat
+index count the lags of the file as GASP first wrote it (attrs base_lags and
+base_n_seeds of a merged file). Frames a merge added (new lags or new seeds)
+take EXTRA_FRAME_OFFSET or EXTRA_BASIN_OFFSET + their flat index in the merged
+file. The values therefore do not depend on how the work is split, and merging
+does not change any value already computed.
 """
 
 import logging
@@ -50,6 +58,32 @@ logger = logging.getLogger(__name__)
 
 FRAME_OFFSET = 10**9
 BASIN_OFFSET = 3 * 10**9
+EXTRA_FRAME_OFFSET = 5 * 10**9
+EXTRA_BASIN_OFFSET = 7 * 10**9
+
+
+def frame_indices(info, n_trajectories, basin=False):
+    """FK seeding index of every frame, shape (n_trajectories, n_lags); see the module docstring.
+
+    Parameters
+    ----------
+    info : dict
+        From committor.trajectories.read_info.
+    n_trajectories : int
+        Seeds (or basin runs) times replicas.
+    basin : bool
+        Basin frames instead of seeded frames.
+    """
+    lags = np.asarray(info["lags"])
+    base_lags = np.asarray(info["attrs"].get("base_lags", lags))
+    base_n = int(info["attrs"].get("base_n_seeds", info["n_seeds"])) * info["replicas"]
+    traj = np.arange(n_trajectories)[:, None]
+    k_base = np.searchsorted(base_lags, lags)
+    in_base = np.isin(lags, base_lags)[None, :] & (basin | (traj < base_n))
+    original = (BASIN_OFFSET if basin else FRAME_OFFSET) + traj * len(base_lags) + k_base[None, :]
+    extra = ((EXTRA_BASIN_OFFSET if basin else EXTRA_FRAME_OFFSET)
+             + traj * len(lags) + np.arange(len(lags))[None, :])
+    return np.where(in_base, original, extra)
 
 
 def _net(tag, name):
@@ -196,39 +230,52 @@ def _trajectory_index(n_seeds, n_basin, replicas, lags):
     return np.repeat(traj, lag.size), np.tile(lag, traj.size)
 
 
-def _trajectory_column(tag, name, source, info, workers):
-    """One coordinate on every row of the trajectory table, in table order."""
+def _trajectory_column(tag, name, source, info, workers, needed=None):
+    """One coordinate on the rows of the trajectory table, in table order.
+
+    needed : numpy.ndarray of bool, optional
+        Rows to compute (default all); the others are NaN. Only the frames of
+        needed rows are evaluated; start values are evaluated whole (one per seed).
+    """
     beta, h = float(info["attrs"]["beta"]), float(info["attrs"]["h"])
     replicas, n_lags = info["replicas"], len(info["lags"])
     net = _net(tag, name)
     coefficients = _coefficients(beta, h, name)
+    n_basin = info["n_basin"] * replicas
 
     def evaluate(grids, indices):
         return coordinates.evaluate(name, grids, beta=beta, indices=indices, net=net,
                                     coefficients=coefficients, workers=workers)
 
-    def frames(dataset, offset):
-        """Values of every frame of `dataset`, shape (n, replicas, n_lags)."""
-        blocks = []
+    if needed is None:
+        needed = np.ones((n_basin + info["n_seeds"] * replicas) * (n_lags + 1), dtype=bool)
+    needed = needed.reshape(-1, n_lags + 1)
+    # basin trajectory j has id -(j + 1), so ascending id is descending j
+    need_basin, need_seeded = needed[:n_basin][::-1, 1:], needed[n_basin:, 1:]
+
+    def frames(dataset, need, basin):
+        """Values of the needed frames of `dataset`, shape (n * replicas, n_lags), NaN elsewhere."""
+        values = np.full(need.shape, np.nan, dtype=np.float32)
+        indices = frame_indices(info, need.shape[0], basin=basin)
         for s, block in trajectories.iter_frames(source, dataset=dataset):
-            n = block.shape[0] * replicas * n_lags
-            indices = offset + s.start * replicas * n_lags + np.arange(n)
-            flat = block.reshape(n, *block.shape[-2:])
-            blocks.append(evaluate(flat, indices).reshape(-1, replicas, n_lags))
-        return np.concatenate(blocks)
+            rows = slice(s.start * replicas, s.stop * replicas)
+            mask = need[rows]
+            if mask.any():
+                flat = block.reshape(-1, n_lags, *block.shape[-2:])[mask]
+                values[rows][mask] = evaluate(flat, indices[rows][mask])
+        return values
 
     def with_start(start, later):
         """Rows (trajectory, lag): the start value of each trajectory, then its frames."""
-        later = later.reshape(-1, n_lags)
         return np.column_stack((np.repeat(start, later.shape[0] // start.size), later))
 
     seeds = evaluate(trajectories.read_seeds(source), info["seed_index"])
     all_down = -np.ones((1, *trajectories.read_seeds(source).shape[1:]), dtype=np.int8)
     basin = with_start(evaluate(all_down, np.array([BASIN_OFFSET - 1])),
-                       frames("basin_frames", BASIN_OFFSET))
-    seeded = with_start(seeds, frames("frames", FRAME_OFFSET))
-    # basin trajectory j has id -(j + 1), so ascending id is descending j
-    return np.concatenate((basin[::-1], seeded)).astype(np.float32).ravel()
+                       frames("basin_frames", need_basin, basin=True))
+    seeded = with_start(seeds, frames("frames", need_seeded, basin=False))
+    column = np.concatenate((basin[::-1], seeded)).astype(np.float32).ravel()
+    return np.where(needed.ravel(), column, np.nan).astype(np.float32)
 
 
 def build_trajectories(tag, names=coordinates.NAMES, workers=10, rebuild=False):
@@ -256,26 +303,41 @@ def build_trajectories(tag, names=coordinates.NAMES, workers=10, rebuild=False):
     out = paths.coordinates_file(tag)
     out.parent.mkdir(parents=True, exist_ok=True)
 
+    traj, lag = _trajectory_index(info["n_seeds"], info["n_basin"], info["replicas"], info["lags"])
+    table = pd.DataFrame({
+        "beta": np.float32(info["attrs"]["beta"]),
+        "h": np.float32(info["attrs"]["h"]),
+        "traj": traj,
+        "lag": lag,
+    })
     if out.exists():
-        table = pd.read_parquet(out)
-    else:
-        with h5py.File(source, "r") as f:
-            n_basin = f["basin_frames"].shape[0]
-        traj, lag = _trajectory_index(info["n_seeds"], n_basin, info["replicas"], info["lags"])
-        table = pd.DataFrame({
-            "beta": np.float32(info["attrs"]["beta"]),
-            "h": np.float32(info["attrs"]["h"]),
-            "traj": traj,
-            "lag": lag,
-        })
+        old = pd.read_parquet(out)
+        same = (len(old) == len(table) and np.array_equal(old["traj"], table["traj"])
+                and np.array_equal(old["lag"], table["lag"]))
+        if same:
+            table = old
+        else:
+            # the file gained lags or seeds: keep the rows the table has, NaN on the new ones
+            columns = [c for c in old.columns if c not in table.columns]
+            table = table.merge(old[["traj", "lag"] + columns], on=["traj", "lag"], how="left",
+                                validate="one_to_one")
+            missing = len(old) - (table[columns[0]].notna().sum() if columns else len(old))
+            if columns and missing:
+                raise ValueError(f"{out} has {missing} rows that {source} does not")
+            logger.info("[%s] trajectories: %d rows kept, %d new", tag, len(old),
+                        len(table) - len(old))
     if rebuild:
         table = table.drop(columns=[name for name in names if name in table])
     for name in names:
-        if name in table:
+        if name in table and table[name].notna().all():
             continue
-        table[name] = _trajectory_column(tag, name, source, info, workers)
+        needed = table[name].isna().to_numpy() if name in table else None
+        values = _trajectory_column(tag, name, source, info, workers, needed=needed)
+        table[name] = values if name not in table else table[name].fillna(
+            pd.Series(values, index=table.index)).astype(np.float32)
         table.to_parquet(out, index=False)
-        logger.info("[%s] trajectories: %s done", tag, name)
+        logger.info("[%s] trajectories: %s done (%d rows computed)", tag, name,
+                    len(table) if needed is None else int(needed.sum()))
     return out
 
 

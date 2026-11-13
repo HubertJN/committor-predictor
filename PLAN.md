@@ -444,3 +444,73 @@ After retraining, in order: rebuild the `cnn` column of both tables for every co
 (stage 5), rerun the MSMs for `cnn` (stage 6),
 recompute fidelity for every coordinate because the test set has changed (stage 7), and
 redraw the figures (stage 8). The other coordinate columns and their MSMs are unaffected.
+
+## Stage 11: lags 1, 2, 4 and more slow-regime trajectories (agreed 2026-11-13)
+
+Asked for after stage 10, for the rate-against-lag figure (`scripts/figures/rate_lag.py`,
+committed 8e4719f). Two additions to the GASP trajectory files, ending in one merged file per
+condition:
+
+- **Lags 1, 2 and 4 for all 21 conditions.** GASP's random numbers do not depend on which
+  sweeps are written out: rerunning a batch with frames at 1, 2, 4, 8 gave lag-8 frames
+  bit-identical to the stored ones (3328 of 3328 trajectories). So the unchanged generator,
+  run again with `--lags 1 2 4 8` and the same defaults, gives the missing early frames of
+  the same trajectories (9 s per condition). Lag 8 is generated too, as a per-condition proof:
+  the merge requires its frames to be identical.
+- **100 more GASP runs (2600 seeds x 128 replicas) for each of the 7 slow conditions**, with
+  `--rng-seed 1`: independent seeds and trajectories, the same seed stratification. Seeds may
+  coincide with batch 0 (drawn independently); the MSM counts condition on the start state,
+  so this is harmless. Generated as lags 8 to 8192 plus a short run at 1, 2, 4, 8 and merged,
+  like batch 0 (writing every sweep from lag 1 makes GASP twice as slow: 25 s per run
+  against 13 s). Their basin frames are not kept: q_A stays that of batch 0.
+
+Code: `scripts/merge_trajectories.py` (checks seeds, run seeds and settings, writes to a
+`.tmp`, verifies every input frame and seed array bit for bit, then renames).
+`committor.database`: frames already in the original file keep their FK seeding index,
+frames a merge adds take `EXTRA_FRAME_OFFSET` / `EXTRA_BASIN_OFFSET`; an existing trajectory
+table is extended (rows it has are kept, only new rows computed). GASP's own `.venv` was
+damaged by the /tmp cleanup; generation runs from a fresh `/tmp/phunsc/ising/gasp-env`
+(numpy 2.4.2, h5py 3.15.1, pyyaml) with the same `gasp-msm-build` module.
+
+Smoke test (0.550_0.093): merged file verified; extended table: 4,033,536 old rows identical
+in all five columns, 1,008,384 new rows, 407 s; FK recomputed from the merged file matches
+the stored values; MSM on lags 1 to 8192: the rates at the 11 old lags unchanged, selected
+lags unchanged for this condition.
+
+Run as one chain (`logs/run_lags_chain.sh`, log `logs/lags_chain.log`): generate, merge and
+delete the intermediate files per condition; point `data/trajectories` at
+`msm_f07_r100/trajectories_merged` (the old `trajectories` folder, 38 GB, stays until you
+say it can go); `build_database.py --all --only trajectories`; MSMs for every coordinate;
+tables; every figure. About 2.6 h of GPU generation and 6-7 h of coordinate evaluation.
+
+Expected changes: the lag selection may now pick lags below 8 (any rate in the rate table
+can move); the short-lag numbers of the text are now at 1 sweep; the slow-regime error bars
+should shrink by about 1/sqrt(2).
+
+## Later: sliding-window counting (noted 2026-11-13, not planned)
+
+Our counts use one pair per trajectory per lag: the start (a seed) and the frame tau
+sweeps later. A count at lag tau therefore costs tau sweeps of simulation. The standard
+alternative counts every pair of frames tau apart along a trajectory (a sliding window),
+so one long trajectory gives many counts per lag; they are correlated, so errors come from
+resampling whole trajectories, not counts (deeptime's estimators support both; its
+"effective" count mode corrects for the correlation). Ways we could use it:
+
+- **With the frames we have.** Frames sit at powers of 2 (1 to 8192 after stage 11), so the
+  pair (2^a, 2^(a+1)) gives a second count at lag 2^a per trajectory, and (2^a, 2^b) gives
+  lags 2^b - 2^a. At most about twice the counts, no new simulation; the extra pairs start
+  from the evolved distribution, not the seeds, which an MSM allows.
+- **Dense frames in new runs.** Frames every few sweeps (e.g. every 8) make every lag
+  available from every trajectory, and counts at long lags become cheap: this attacks the
+  slow-regime noise directly. Storing grids is the obstacle (8192 / 8 = 1024 frames of 512 B
+  per trajectory, ~170 GB per condition at our trajectory count), so the coordinates would
+  have to be evaluated as the frames come out (generate, evaluate, discard) and only their
+  values stored.
+- **Longer trajectories from the barrier region.** With sliding windows, a few long
+  trajectories seeded near the transition state sample the barrier states repeatedly, which
+  is what the slow-regime rate needs; the standard adaptive-sampling setup.
+- **A standard-estimator check.** Sliding-window counts with deeptime's MSM estimator are
+  the textbook construction; rates from it against ours would show the start-pair counting
+  is not what sets our numbers.
+- **The brute-force swarm.** If the nucleation runs record a magnetisation time series, a
+  sliding-window magnetisation MSM could be built from them at no simulation cost.
