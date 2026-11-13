@@ -148,20 +148,27 @@ def verify(out_path, base, lag_files, seed_files):
                 block = slice(start, min(start + nsms, f["frames"].shape[0]))
                 require(np.array_equal(out["frames"][block][:, :, pos], f["frames"][block]),
                         f"verify: frames of {f.filename}, seeds {block}")
-        offset = base["frames"].shape[0]
+        first = first_run = 0  # this batch's first seed and first GASP run in the output
         for i, f in enumerate([base] + seed_files):
-            n = f["frames"].shape[0]
-            first = 0 if i == 0 else offset
-            for key in SEED_ARRAYS + ("run_seed",):
+            n, n_runs = f["frames"].shape[0], f["run_seed"].shape[0]
+            for key in SEED_ARRAYS:
                 require(np.array_equal(out[key][first:first + n], f[key][()]),
                         f"verify: {key} of {f.filename}")
+            for key in ("run_seed", "run_done"):
+                require(np.array_equal(out[key][first_run:first_run + n_runs], f[key][()]),
+                        f"verify: {key} of {f.filename}")
+            require((out["seed_batch"][first:first + n] == i).all(),
+                    f"verify: seed_batch of {f.filename}")
             if i > 0:
                 for start in range(0, n, nsms):
                     stop = min(start + nsms, n)
                     require(np.array_equal(out["frames"][first + start:first + stop],
                                            f["frames"][start:stop]),
                             f"verify: frames of {f.filename}, seeds {start}:{stop}")
-                offset += n
+            first += n
+            first_run += n_runs
+        require(first == out["frames"].shape[0] and first_run == out["run_seed"].shape[0],
+                "verify: seed or run count")
         print(f"verified: {out['frames'].shape[0]} seeds x {out['frames'].shape[1]} replicas, "
               f"lags {lags.tolist()}")
 
