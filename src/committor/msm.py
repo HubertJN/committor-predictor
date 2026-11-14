@@ -37,6 +37,12 @@ If there is none, it is the lag with the smallest Chapman-Kolmogorov error
 ||T(m)^2 - T(2m)|| among the lags with a finite slowest timescale. (At a lag too
 short for any trajectory to reach B the timescale is infinite, the error is
 trivially small and the rate is zero.)
+
+Only lags >= MIN_SELECTED_LAG are candidates, and the plateau is measured over
+consecutive candidate lags. Below 8 sweeps the slowest implied timescale is an
+intra-basin relaxation (~10^3 sweeps), flat over lags 1, 2, 4, which the plateau
+test would otherwise take for convergence (rates up to 170x J_BF). Rates at the
+shorter lags are still computed and stored.
 """
 
 import numpy as np
@@ -48,6 +54,7 @@ BASIN_QUANTILE = 0.85
 BASIN_LAG = 8
 RETENTION_THRESHOLD = 0.5
 PLATEAU_THRESHOLD = 0.1
+MIN_SELECTED_LAG = 8
 
 
 # ---------------------------------------------------------------- states
@@ -281,8 +288,9 @@ def analyse(counts, L, rng, n_bootstrap=1000, plateau_threshold=PLATEAU_THRESHOL
         its[lag][: ts.size] = ts
 
     plateau = {lag: np.inf for lag in lags}
-    for i in range(1, len(lags) - 1):
-        plateau[lags[i]] = plateau_score([its[lag][0] for lag in lags[i - 1:i + 2]])
+    candidates = [lag for lag in lags if lag >= MIN_SELECTED_LAG]
+    for i in range(1, len(candidates) - 1):
+        plateau[candidates[i]] = plateau_score([its[lag][0] for lag in candidates[i - 1:i + 2]])
 
     ck_error = {}
     for lag in lags:
@@ -300,7 +308,7 @@ def analyse(counts, L, rng, n_bootstrap=1000, plateau_threshold=PLATEAU_THRESHOL
         high.append(hi)
 
     selected, has_plateau = select_lag(
-        lags, plateau, ck_error, threshold=plateau_threshold
+        candidates, plateau, ck_error, threshold=plateau_threshold
     )
     return {
         "lags": np.asarray(lags),

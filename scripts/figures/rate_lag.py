@@ -95,6 +95,11 @@ def plot(curves, needed, names, tol):
                marker=style["marker"], ms=5, label=style["label"])
     a.set_xscale("log")
     a.set_yscale("log")
+    # y range from the medians and the limit: a few single points at lag 1 lie far
+    # outside it (down to 1e-13) and are left off the axes
+    medians = np.exp(np.log(finite["ratio"]).groupby(
+        [finite["coordinate"], 10.0 ** (np.round(np.log10(finite["x"]) * 3) / 3)]).median())
+    a.set_ylim(min(medians.min(), limit(xx.max())) / 3, medians.max() * 3)
     a.set_xlabel(r"lag in units of the nucleation time, $x = \tau / t_\mathrm{BF}$")
     a.set_ylabel(r"$J_\mathrm{MSM}(\tau) / J_\mathrm{BF}$")
     a.set_title("(a) MSM rate against lag")
