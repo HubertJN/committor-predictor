@@ -1,0 +1,7 @@
+{
+  "channels": 16,
+  "cnn_layers": 4,
+  "fc_layers": 1,
+  "steps": 12200,
+  "train_per_bin": 50
+}

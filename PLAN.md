@@ -487,6 +487,20 @@ Expected changes: the lag selection may now pick lags below 8 (any rate in the r
 can move); the short-lag numbers of the text are now at 1 sweep; the slow-regime error bars
 should shrink by about 1/sqrt(2).
 
+**Done 2026-11-13** (chain finished 22:39, no failures; 21 merged files, 63 GB). Lags 1-4
+broke the lag selection: below 8 sweeps the slowest implied timescale is an intra-basin
+relaxation (~10^3 sweeps), flat over 1, 2, 4, which the plateau test took for convergence
+(5 of 105 selections, J/J_BF up to 173). Fixed by `msm.MIN_SELECTED_LAG = 8` (c1d1a7a): only
+lags >= 8 are candidates, so the selection rule is the one used before, on the new data.
+Results (geo mean J/J_BF, median |ln r|, outside the 95% interval): cnn 1.033, 0.050, 8;
+size+perimeter 1.033, 0.047, 8; lgcs 1.025, 0.042, 7; fk 1.015, 0.027, 5; magnetisation
+0.927, 0.074, 15. ln rate error vs ln residual r = 0.131. rate_lag: r = 0.82, mean
+within-condition Spearman 0.86; median tau_min (sweeps, cnn/sp/lgcs/fk/mag) fast 2/8/8/32/256,
+intermediate 32/128/128/256/1024, slow 256/256/256/512/2048. At 1 sweep the CNN's rate
+overestimate is the smallest (3.6x against ~10x) but its ITS deficit is not (21x against
+15-16x for lgcs and size+perimeter). `config/cnn.json` (stage 10 choice) committed with this
+stage. This ends the work for the revision.
+
 ## Later: sliding-window counting (noted 2026-11-13, not planned)
 
 Our counts use one pair per trajectory per lag: the start (a seed) and the frame tau
