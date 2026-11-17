@@ -4,20 +4,65 @@ Model
 -----
 After an induction time t_ind, every unnucleated system nucleates at rate
 lambda, so the cumulative count is K(t) = n (1 - exp(-lambda (t - t_ind))).
-The increment between samples is Binomial(R_{i-1}, 1 - exp(-lambda dt_i)),
-with R_{i-1} systems still unnucleated, and lambda is its maximum-likelihood
-estimate (Newton-Raphson). The standard error comes from the observed
-information and the interval is the normal 95% one. t_ind is the last sample
-before the first nucleation. Rates per site are lambda / L^2.
+t_ind is the last sample before the first nucleation. Rates per site are
+lambda / L^2.
+
+Likelihood
+----------
+Sample i is taken dt_i after sample i-1. Of the R_i systems still unnucleated
+at sample i-1, k_i nucleate in that interval, each independently with
+probability p_i = 1 - exp(-lambda dt_i), so k_i ~ Binomial(R_i, p_i). Write
+dp_i for the derivative of p_i with respect to lambda, dt_i exp(-lambda dt_i).
+The log-likelihood
+
+    log L(lambda) = sum_i [k_i log p_i + (R_i - k_i) log(1 - p_i)]
+
+has the score (its derivative)
+
+    U(lambda) = sum_i dp_i (k_i - R_i p_i) / (p_i (1 - p_i)).
+
+Fisher scoring
+--------------
+lambda is the root of U = 0, found by Fisher scoring: Newton-Raphson on U, but
+with the expected information in place of the observed one (minus the second
+derivative of log L). The expected information of a binomial count is
+
+    I(lambda) = sum_i R_i dp_i^2 / (p_i (1 - p_i)),
+
+and each iteration sets lambda <- lambda + U(lambda) / I(lambda). It needs only
+first derivatives of p_i, and I > 0 always, so the step goes uphill in log L.
+The start is the lambda that matches the final nucleated fraction,
+-log(1 - K_end / n) / t_end. A step that would make lambda <= 0 is replaced by
+halving lambda, and the iteration stops when lambda changes by less than a
+relative tol.
+
+Uncertainty
+-----------
+At the maximum, Var(lambda) is approximately 1 / I(lambda), so the standard
+error is 1 / sqrt(I) (expected, not observed, information) and the interval
+is lambda +- 1.96 se, the normal 95% one.
 
 Input files (nucleation_{tag}.npz) are written by GASP; this module only fits.
 """
 
 import numpy as np
+from scipy.optimize import minimize_scalar
 
 
-def fit_lambda(n, times, K, max_iter=1000, tol=1e-10):
-    """Maximum-likelihood lambda from cumulative event counts.
+def fit_lambda(n, times, K):
+    """Maximum-likelihood nucleation rate lambda from cumulative event counts.
+
+    Each of the n systems nucleates at a constant rate lambda, so a system that
+    has survived to the start of interval i nucleates within it with
+    probability p_i = 1 - exp(-lambda dt_i). The new events dK_i are then
+    Binomial(remaining_i, p_i), and the log-likelihood is
+
+        sum_i dK_i log p_i - (remaining_i - dK_i) lambda dt_i.
+
+    It is maximised over log(lambda), which keeps lambda positive. The standard
+    error is 1 / sqrt(I), with I the Fisher information
+
+        I = sum_i remaining_i dt_i^2 exp(-lambda dt_i) / p_i.
 
     Parameters
     ----------
@@ -39,34 +84,27 @@ def fit_lambda(n, times, K, max_iter=1000, tol=1e-10):
         raise ValueError("times must be strictly increasing")
     if np.any(np.diff(K) < 0) or K[0] < 0 or K[-1] > n:
         raise ValueError("K must be nondecreasing in [0, n]")
+    if K[-1] == 0:
+        raise ValueError("no system nucleated, so lambda has no finite estimate above zero")
 
-    dt = np.diff(np.concatenate(([0.0], t)))
-    dK = np.diff(np.concatenate(([0.0], K)))
-    remaining = n - np.concatenate(([0.0], K[:-1]))
+    dt = np.diff(t, prepend=0.0)                  # length of each interval
+    dK = np.diff(K, prepend=0.0)                  # new nucleations in each interval
+    remaining = n - (K - dK)                      # survivors at the start of each interval
 
-    p_end = K[-1] / n
-    lam = 0.0 if p_end <= 0 else (np.inf if p_end >= 1 else -np.log(1.0 - p_end) / t[-1])
-    if not np.isfinite(lam) or lam <= 0:
-        lam = (K[-1] + 1e-6) / (n * t[-1] + 1e-6)
+    def neg_log_likelihood(log_lam):
+        lam = np.exp(log_lam)
+        log_p = np.log(-np.expm1(-lam * dt))     # log(1 - exp(-lam dt)), accurate for small lam dt
+        return -np.sum(dK * log_p - (remaining - dK) * lam * dt)
 
-    converged = False
-    for _ in range(max_iter):
-        survive = np.exp(-lam * dt)
-        p = 1.0 - survive
-        dp = dt * survive
-        var = p * (1.0 - p)
-        ok = var > 0
-        score = np.sum(dp[ok] * (dK[ok] - remaining[ok] * p[ok]) / var[ok])
-        info = np.sum(remaining[ok] * dp[ok] ** 2 / var[ok])
-        new = lam + (score / info if info > 0 else 0.0)
-        if new <= 0:
-            new = lam / 2.0
-        if abs(new - lam) < tol * lam:
-            lam, converged = new, True
-            break
-        lam = new
-    se = 1.0 / np.sqrt(info) if info > 0 else np.nan
-    return float(lam), float(se), converged
+    # Search log(lambda) between rates far below and far above any observed one.
+    guess = np.log(max(K[-1], 1.0) / (n * t[-1]))
+    result = minimize_scalar(neg_log_likelihood, bracket=(guess - 5, guess + 5))
+    lam = float(np.exp(result.x))
+
+    p = -np.expm1(-lam * dt)
+    info = np.sum(remaining * dt**2 * np.exp(-lam * dt) / p)
+    se = float(1.0 / np.sqrt(info))
+    return lam, se, bool(result.success)
 
 
 def rate_from_fraction(frac, n, L, sample_interval):

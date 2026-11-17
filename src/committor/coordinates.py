@@ -33,6 +33,7 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 from numba import njit
 from scipy.optimize import minimize
+from scipy.special import log_expit
 
 from committor import model as modellib
 
@@ -242,9 +243,16 @@ def size_and_perimeter(grids):
 def fit_size_perimeter(features, pb):
     """(a, b, c) of the logistic model p_B = sigma(a n + b P + c), by maximum likelihood.
 
-    The labels are fractions, so the likelihood is the binomial one,
-    sum of pb log sigma(z) + (1 - pb) log(1 - sigma(z)). The features are
-    standardised for the fit and the coefficients mapped back.
+    Each label p_B is the fraction of shots that reached B, so the likelihood is
+    binomial. Its negative log per configuration is the binary cross-entropy
+    with soft labels,
+
+        -[p_B log sigma(z) + (1 - p_B) log(1 - sigma(z))],  z = a n + b P + c,
+
+    averaged over configurations and minimised with BFGS. log(1 - sigma(z)) is
+    written as log sigma(-z), and log_expit computes log sigma without overflow.
+    n and P are standardised for the fit, as they have different scales, and the
+    coefficients are mapped back to raw n and P.
 
     Parameters
     ----------
@@ -256,19 +264,21 @@ def fit_size_perimeter(features, pb):
     -------
     dict with a, b, c and the mean negative log-likelihood per configuration, nll.
     """
-    mean, std = features.mean(axis=0), features.std(axis=0)
-    X = np.column_stack(((features - mean) / std, np.ones(len(features))))
+    n, P = np.asarray(features, dtype=float).T
     pb = np.asarray(pb, dtype=float)
+    n_std, P_std = (n - n.mean()) / n.std(), (P - P.mean()) / P.std()
 
-    def nll(w):
-        z = X @ w
-        return np.mean(np.logaddexp(0.0, z) - pb * z), X.T @ (1.0 / (1.0 + np.exp(-z)) - pb) / len(z)
+    def loss(w):
+        z = w[0] * n_std + w[1] * P_std + w[2]
+        return -np.mean(pb * log_expit(z) + (1 - pb) * log_expit(-z))
 
-    result = minimize(nll, np.zeros(3), jac=True, method="BFGS")
+    result = minimize(loss, np.zeros(3), method="BFGS")
     if not result.success:
         raise RuntimeError(f"size_perimeter fit did not converge: {result.message}")
-    a, b = result.x[:2] / std
-    c = result.x[2] - a * mean[0] - b * mean[1]
+
+    w = result.x
+    a, b = w[0] / n.std(), w[1] / P.std()
+    c = w[2] - a * n.mean() - b * P.mean()
     return {"a": float(a), "b": float(b), "c": float(c), "nll": float(result.fun)}
 
 

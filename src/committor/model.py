@@ -111,9 +111,7 @@ def load_model(path, device=None):
 def predict_logits(model, grids, batch_size=1024):
     """The network's log-odds z of the committor for each grid.
 
-    On a GPU the network runs in half precision (torch.autocast), which is 1.6
-    times faster and changes the predicted committor by at most 4e-4, well below
-    the model's error (about 0.01).
+    On a GPU the network runs in half precision (torch.autocast).
 
     Parameters
     ----------
