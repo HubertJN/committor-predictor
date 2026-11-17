@@ -6,7 +6,7 @@ Inputs are read from {data} and never written to:
     {data}/nucleation/nucleation_{tag}.npz           brute-force nucleated fractions from GASP
     {data}/transition_paths.npz                      brute-force transition path times
 Trained models live in
-    models/cnn_ch64_cn3_fc2_{tag}.pth
+    models/cnn_ch{channels}_cn{cnn_layers}_fc{fc_layers}_{tag}.pth
 and every output goes under output/.
 
 {data} is the data directory of this repository; COMMITTOR_DATA overrides it.
@@ -22,10 +22,6 @@ DATA = Path(os.environ.get("COMMITTOR_DATA", REPO / "data"))
 MODELS = REPO / "models"
 OUTPUT = REPO / "output"
 CONFIG = REPO / "config"
-
-# the CNN used for the cnn coordinate until config/cnn.json chooses another (PLAN stage 10)
-PROVISIONAL_CNN = {"channels": 64, "cnn_layers": 3, "fc_layers": 2,
-                   "train_per_bin": None, "steps": None}
 
 
 def training_file(tag):
@@ -51,13 +47,9 @@ def cnn_config_file():
 def cnn_config():
     """The CNN in use: channels, cnn_layers, fc_layers, train_per_bin and steps.
 
-    Read from config/cnn.json (written by scripts/select_cnn.py), falling back to
-    PROVISIONAL_CNN for keys it does not set.
+    The contents of config/cnn.json (written by scripts/select_cnn.py).
     """
-    config = dict(PROVISIONAL_CNN)
-    if cnn_config_file().exists():
-        config.update(json.loads(cnn_config_file().read_text()))
-    return config
+    return json.loads(cnn_config_file().read_text())
 
 
 def model_file(tag, channels=None, num_cnn_layers=None, num_fc_layers=None):
@@ -105,10 +97,6 @@ def rates_file():
 
 def fidelity_file():
     return OUTPUT / "tables" / "fidelity.csv"
-
-
-def size_perimeter_fit_file():
-    return OUTPUT / "tables" / "size_perimeter_fit.csv"
 
 
 def figure_dir():

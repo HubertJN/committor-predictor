@@ -2,7 +2,17 @@
 
 Second plan file, separate from `PLAN.md` (which is implemented). Branch `rewrite-cleanup`.
 Aim: rip out what is left over from the transition. Entries are added as they are agreed.
-Nothing here is implemented yet.
+
+**Implemented 2026-11-17.** Choices taken: refit size_perimeter on demand (open question 3),
+`nll` dropped from `fit_size_perimeter`, `select_cnn.write_config` requires the config file,
+a table that does not match its file raises. Checks (scratch, one GASP run of 0.550_0.093,
+99,840 rows): magnetisation, lgcs, cnn bit-identical to the existing table; size_perimeter
+within 1.4e-4 (refit coefficients agree with the old CSV to ~1e-5 relative); fk identical at
+lag 0, frames differ by noise only (mean difference 0.005 +- 0.015); a second build computes
+nothing. `fit_lambda` gave NaN on every condition (zero-length first interval, 0 log 0);
+fixed by dropping zero-length intervals; it then matches the old Fisher-scoring lambda and
+se to 7e-8 on all 21 files, converged. Open question 2: yes, `output/` comes from the 16/4/1
+models (logs/cnn_chain.log).
 
 ## `src/committor/paths.py`
 
@@ -38,9 +48,9 @@ Changes:
 - `scripts/train.py`, `scripts/data_size.py`, `scripts/figures/data_size.py`,
   `scripts/figures/parameter_search.py`, `src/committor/database.py` (`_net`): they
   only read `cnn_config()` / `model_file()`, so no edits are expected. Confirm by search.
-- Docstrings and text that call the CNN provisional: `scripts/train.py` docstring
-  ("so `--all` alone retrains..."), `README.md`, and the `PLAN.md` mentions
-  (stages and "Later", lines 121, 273, 341, 403, 429-430, 501). `PLAN.md` is history; leave it.
+- Text that calls the CNN provisional: only `paths.py` (the constant, its comment and the
+  `cnn_config` docstring, all covered above). The `scripts/train.py` docstring and
+  `README.md` already describe `config/cnn.json`. The `PLAN.md` mentions are history; leave them.
 
 ## Open questions
 
@@ -86,12 +96,14 @@ Proposed changes (recommended, to be confirmed):
   gradient, standardising n and P and mapping the coefficients back. Work around it:
   take its signature `(features, pb)` and its return dict `{a, b, c, nll}` as they are.
   The only permitted edit is dropping `nll` from the returned dict and the docstring's
-  Returns line, and only if nothing else reads it (the search shows only the CSV does).
-  If that edit is not wanted, leave the dict as it is; the new `_coefficients` in
-  `database.py` can ignore the extra key. Do not reimplement the fit, and do not
-  rewrite its tests or docstring.
+  Returns line. Its readers are the CSV and the printout of
+  `scripts/figures/size_perimeter.py` (below), both changed here. If that edit is not
+  wanted, leave the dict as it is; the new `_coefficients` in `database.py` can ignore the
+  extra key. Do not reimplement the fit, and do not rewrite its docstring.
 - `scripts/figures/size_perimeter.py`: take the fits from the new function instead of the
-  CSV. Plots stay as they are, since you are changing those yourself.
+  CSV (`main`, line 88). The printed table (lines 89-90) lists `nll` and `n_train`, which
+  the new function does not return: print tag, regime, a, b, c and b/a only. Plots stay as
+  they are, since you are changing those yourself.
 - `README.md`: remove the CSV from the step-1 outputs (line 51).
 - Check that no script or table reads `size_perimeter_fit.csv` apart from the above
   (the search shows only `database.py` and the figure).

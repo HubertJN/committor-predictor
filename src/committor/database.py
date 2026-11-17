@@ -12,10 +12,9 @@ Row i of the table is grid i of the HDF5 file and row i of the GASP file. Only
 the grids, pb and pb_err are taken from GASP. The train/validation/test split is
 not stored: it is committor.training_data.split_labels(pb).
 
-Building the size_perimeter column fits its coefficients on the training rows
-and writes them, one row per condition, to output/tables/size_perimeter_fit.csv
-(beta, h, a, b, c, the mean negative log-likelihood nll and the number of
-training rows n_train); the trajectory table reads them from there.
+The coefficients of size_perimeter are fitted on the training rows of the
+labelled set whenever the coordinate is evaluated (size_perimeter_coefficients);
+they are not stored.
 
 Trajectory table (output/coordinates/trajectories_{tag}.parquet)
 ----------------------------------------------------------------
@@ -30,19 +29,11 @@ stay there:
 Rows are sorted by (traj, lag) and every trajectory has every lag, so a column
 reshapes to (n_trajectories, n_lags + 1); see read_trajectories.
 
-If the trajectory file gains lags or seeds (scripts/merge_trajectories.py), the
-build keeps the values of the rows the table already has and computes only the
-new rows.
-
 FK draws are seeded by a global index of the configuration (see
 committor.coordinates.fk): the row for the labelled set (and so for the seeds,
-which are rows of it), FRAME_OFFSET + the flat index [s, r, k] for the frames
-and BASIN_OFFSET + the flat index for the basin frames, where k and the flat
-index count the lags of the file as GASP first wrote it (attrs base_lags and
-base_n_seeds of a merged file). Frames a merge added (new lags or new seeds)
-take EXTRA_FRAME_OFFSET or EXTRA_BASIN_OFFSET + their flat index in the merged
-file. The values therefore do not depend on how the work is split, and merging
-does not change any value already computed.
+which are rows of it), FRAME_OFFSET + the flat index [s, r, k] of the frame in
+the trajectory file, and BASIN_OFFSET + the flat index for the basin frames.
+The values therefore do not depend on how the work is split.
 """
 
 import logging
@@ -58,8 +49,6 @@ logger = logging.getLogger(__name__)
 
 FRAME_OFFSET = 10**9
 BASIN_OFFSET = 3 * 10**9
-EXTRA_FRAME_OFFSET = 5 * 10**9
-EXTRA_BASIN_OFFSET = 7 * 10**9
 
 
 def frame_indices(info, n_trajectories, basin=False):
@@ -74,52 +63,40 @@ def frame_indices(info, n_trajectories, basin=False):
     basin : bool
         Basin frames instead of seeded frames.
     """
-    lags = np.asarray(info["lags"])
-    base_lags = np.asarray(info["attrs"].get("base_lags", lags))
-    base_n = int(info["attrs"].get("base_n_seeds", info["n_seeds"])) * info["replicas"]
+    n_lags = len(info["lags"])
     traj = np.arange(n_trajectories)[:, None]
-    k_base = np.searchsorted(base_lags, lags)
-    in_base = np.isin(lags, base_lags)[None, :] & (basin | (traj < base_n))
-    original = (BASIN_OFFSET if basin else FRAME_OFFSET) + traj * len(base_lags) + k_base[None, :]
-    extra = ((EXTRA_BASIN_OFFSET if basin else EXTRA_FRAME_OFFSET)
-             + traj * len(lags) + np.arange(len(lags))[None, :])
-    return np.where(in_base, original, extra)
+    return (BASIN_OFFSET if basin else FRAME_OFFSET) + traj * n_lags + np.arange(n_lags)[None, :]
 
 
 def _net(tag, name):
     return modellib.load_model(paths.model_file(tag)) if name == "cnn" else None
 
 
-def size_perimeter_fits():
-    """output/tables/size_perimeter_fit.csv, one row per condition (empty if not yet written)."""
-    path = paths.size_perimeter_fit_file()
-    return pd.read_csv(path) if path.exists() else pd.DataFrame(
-        columns=["beta", "h", "a", "b", "c", "nll", "n_train"])
+def size_perimeter_coefficients(tag, table=None, grids=None):
+    """(a, b, c) of size_perimeter for `tag`, fitted on the training rows of the labelled set.
 
+    Parameters
+    ----------
+    tag : str
+    table, grids : optional
+        The labelled table and all its grids, if already in memory; otherwise read.
 
-def _coefficients(beta, h, name):
-    """The fitted size_perimeter coefficients of the condition (beta, h); None for other names."""
-    if name != "size_perimeter":
-        return None
-    fits = size_perimeter_fits()
-    row = fits[np.isclose(fits["beta"], beta) & np.isclose(fits["h"], h)]
-    if row.empty:
-        raise ValueError(f"no size_perimeter fit for beta={beta}, h={h}; build the labelled set first")
-    return row.iloc[0][["a", "b", "c"]].to_dict()
-
-
-def _fit_size_perimeter(table, grids, beta, h):
-    """Fit size_perimeter on the training rows and record the coefficients."""
+    Returns
+    -------
+    dict with a, b, c.
+    """
+    table = read_labelled(tag) if table is None else table
     train = (training_data.split_labels(table["pb"]) == "train").to_numpy()
-    fit = coordinates.fit_size_perimeter(coordinates.size_and_perimeter(grids[train]),
+    rows = table["row"].to_numpy()[train]
+    grids = read_labelled_grids(tag, rows) if grids is None else grids[rows]
+    fit = coordinates.fit_size_perimeter(coordinates.size_and_perimeter(grids),
                                          table["pb"].to_numpy()[train])
-    fits = size_perimeter_fits()
-    fits = fits[~(np.isclose(fits["beta"], beta) & np.isclose(fits["h"], h))]
-    row = pd.DataFrame([{"beta": beta, "h": h, **fit, "n_train": int(train.sum())}])
-    fits = pd.concat([fits, row]) if len(fits) else row
-    path = paths.size_perimeter_fit_file()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fits.sort_values(["beta", "h"]).to_csv(path, index=False)
+    return {k: fit[k] for k in ("a", "b", "c")}
+
+
+def _coefficients(tag, name, table=None, grids=None):
+    """size_perimeter_coefficients for name size_perimeter; None for other names."""
+    return size_perimeter_coefficients(tag, table, grids) if name == "size_perimeter" else None
 
 
 # ---------------------------------------------------------------- labelled set
@@ -168,11 +145,10 @@ def build_labelled(tag, names=coordinates.NAMES, workers=1, rebuild=False):
     for name in names:
         if name in table:
             continue
-        if name == "size_perimeter":
-            _fit_size_perimeter(table, grids, beta, h)
         table[name] = coordinates.evaluate(
             name, grids, beta=beta, indices=table["row"].to_numpy(),
-            net=_net(tag, name), coefficients=_coefficients(beta, h, name), workers=workers,
+            net=_net(tag, name), coefficients=_coefficients(tag, name, table, grids),
+            workers=workers,
         )
         table.to_csv(table_path, index=False)
         logger.info("[%s] labelled: %s done", tag, name)
@@ -230,39 +206,25 @@ def _trajectory_index(n_seeds, n_basin, replicas, lags):
     return np.repeat(traj, lag.size), np.tile(lag, traj.size)
 
 
-def _trajectory_column(tag, name, source, info, workers, needed=None):
-    """One coordinate on the rows of the trajectory table, in table order.
-
-    needed : numpy.ndarray of bool, optional
-        Rows to compute (default all); the others are NaN. Only the frames of
-        needed rows are evaluated; start values are evaluated whole (one per seed).
-    """
-    beta, h = float(info["attrs"]["beta"]), float(info["attrs"]["h"])
+def _trajectory_column(tag, name, source, info, workers):
+    """One coordinate on the rows of the trajectory table, in table order."""
+    beta = float(info["attrs"]["beta"])
     replicas, n_lags = info["replicas"], len(info["lags"])
     net = _net(tag, name)
-    coefficients = _coefficients(beta, h, name)
-    n_basin = info["n_basin"] * replicas
+    coefficients = _coefficients(tag, name)
 
     def evaluate(grids, indices):
         return coordinates.evaluate(name, grids, beta=beta, indices=indices, net=net,
                                     coefficients=coefficients, workers=workers)
 
-    if needed is None:
-        needed = np.ones((n_basin + info["n_seeds"] * replicas) * (n_lags + 1), dtype=bool)
-    needed = needed.reshape(-1, n_lags + 1)
-    # basin trajectory j has id -(j + 1), so ascending id is descending j
-    need_basin, need_seeded = needed[:n_basin][::-1, 1:], needed[n_basin:, 1:]
-
-    def frames(dataset, need, basin):
-        """Values of the needed frames of `dataset`, shape (n * replicas, n_lags), NaN elsewhere."""
-        values = np.full(need.shape, np.nan, dtype=np.float32)
-        indices = frame_indices(info, need.shape[0], basin=basin)
+    def frames(dataset, n, basin):
+        """Values of the frames of `dataset`, shape (n * replicas, n_lags)."""
+        values = np.empty((n * replicas, n_lags), dtype=np.float32)
+        indices = frame_indices(info, n * replicas, basin=basin)
         for s, block in trajectories.iter_frames(source, dataset=dataset):
             rows = slice(s.start * replicas, s.stop * replicas)
-            mask = need[rows]
-            if mask.any():
-                flat = block.reshape(-1, n_lags, *block.shape[-2:])[mask]
-                values[rows][mask] = evaluate(flat, indices[rows][mask])
+            values[rows] = evaluate(block.reshape(-1, *block.shape[-2:]),
+                                    indices[rows].ravel()).reshape(-1, n_lags)
         return values
 
     def with_start(start, later):
@@ -272,10 +234,10 @@ def _trajectory_column(tag, name, source, info, workers, needed=None):
     seeds = evaluate(trajectories.read_seeds(source), info["seed_index"])
     all_down = -np.ones((1, *trajectories.read_seeds(source).shape[1:]), dtype=np.int8)
     basin = with_start(evaluate(all_down, np.array([BASIN_OFFSET - 1])),
-                       frames("basin_frames", need_basin, basin=True))
-    seeded = with_start(seeds, frames("frames", need_seeded, basin=False))
-    column = np.concatenate((basin[::-1], seeded)).astype(np.float32).ravel()
-    return np.where(needed.ravel(), column, np.nan).astype(np.float32)
+                       frames("basin_frames", info["n_basin"], basin=True))
+    seeded = with_start(seeds, frames("frames", info["n_seeds"], basin=False))
+    # basin trajectory j has id -(j + 1), so ascending id is descending j
+    return np.concatenate((basin[::-1], seeded)).astype(np.float32).ravel()
 
 
 def build_trajectories(tag, names=coordinates.NAMES, workers=10, rebuild=False):
@@ -314,30 +276,17 @@ def build_trajectories(tag, names=coordinates.NAMES, workers=10, rebuild=False):
         old = pd.read_parquet(out)
         same = (len(old) == len(table) and np.array_equal(old["traj"], table["traj"])
                 and np.array_equal(old["lag"], table["lag"]))
-        if same:
-            table = old
-        else:
-            # the file gained lags or seeds: keep the rows the table has, NaN on the new ones
-            columns = [c for c in old.columns if c not in table.columns]
-            table = table.merge(old[["traj", "lag"] + columns], on=["traj", "lag"], how="left",
-                                validate="one_to_one")
-            missing = len(old) - (table[columns[0]].notna().sum() if columns else len(old))
-            if columns and missing:
-                raise ValueError(f"{out} has {missing} rows that {source} does not")
-            logger.info("[%s] trajectories: %d rows kept, %d new", tag, len(old),
-                        len(table) - len(old))
+        if not same:
+            raise ValueError(f"{out} does not match the rows of {source}: delete it and rebuild")
+        table = old
     if rebuild:
         table = table.drop(columns=[name for name in names if name in table])
     for name in names:
         if name in table and table[name].notna().all():
             continue
-        needed = table[name].isna().to_numpy() if name in table else None
-        values = _trajectory_column(tag, name, source, info, workers, needed=needed)
-        table[name] = values if name not in table else table[name].fillna(
-            pd.Series(values, index=table.index)).astype(np.float32)
+        table[name] = _trajectory_column(tag, name, source, info, workers)
         table.to_parquet(out, index=False)
-        logger.info("[%s] trajectories: %s done (%d rows computed)", tag, name,
-                    len(table) if needed is None else int(needed.sum()))
+        logger.info("[%s] trajectories: %s done", tag, name)
     return out
 
 

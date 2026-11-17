@@ -262,7 +262,7 @@ def fit_size_perimeter(features, pb):
 
     Returns
     -------
-    dict with a, b, c and the mean negative log-likelihood per configuration, nll.
+    dict with a, b, c.
     """
     n, P = np.asarray(features, dtype=float).T
     pb = np.asarray(pb, dtype=float)
@@ -279,7 +279,7 @@ def fit_size_perimeter(features, pb):
     w = result.x
     a, b = w[0] / n.std(), w[1] / P.std()
     c = w[2] - a * n.mean() - b * P.mean()
-    return {"a": float(a), "b": float(b), "c": float(c), "nll": float(result.fun)}
+    return {"a": float(a), "b": float(b), "c": float(c)}
 
 
 def size_perimeter(grids, coefficients):

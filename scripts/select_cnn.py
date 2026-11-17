@@ -28,7 +28,7 @@ TOLERANCE = 0.001
 
 
 def write_config(update):
-    config = json.loads(paths.cnn_config_file().read_text()) if paths.cnn_config_file().exists() else {}
+    config = paths.cnn_config()
     config.update(update)
     paths.cnn_config_file().write_text(json.dumps(config, indent=2) + "\n")
     print(f"wrote {paths.cnn_config_file()}: {config}")

@@ -48,7 +48,7 @@ Everything is written under `output/` (not in git).
 
 | step | command | writes |
 |------|---------|--------|
-| 1 | `python scripts/build_database.py --all --only labelled --coordinates size_perimeter lgcs fk magnetisation` | `output/labelled/`: `grids_{tag}.hdf5` and `labelled_{tag}.csv` (p_B and the coordinates of every labelled configuration); `output/tables/size_perimeter_fit.csv` (the fitted coefficients) |
+| 1 | `python scripts/build_database.py --all --only labelled --coordinates size_perimeter lgcs fk magnetisation` | `output/labelled/`: `grids_{tag}.hdf5` and `labelled_{tag}.csv` (p_B and the coordinates of every labelled configuration) |
 | 2 | `python scripts/train.py --all` | `models/`: the CNN of each condition (about 3 h each; skipped where a model exists) |
 | 3 | `python scripts/build_database.py --all` | the `cnn` column of the labelled tables, and `output/coordinates/trajectories_{tag}.parquet` (every coordinate on every trajectory frame; about 30 min per condition) |
 | 4 | `python scripts/run_msm.py --all` | `output/msm/`: count matrices, per-lag analysis, and `rates.csv` |

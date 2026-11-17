@@ -2,8 +2,7 @@
 
 size_perimeter is a n + b P + c, with n the size and P the perimeter of the
 largest geometric cluster and (a, b, c) a logistic model of p_B fitted per
-condition (committor.coordinates.fit_size_perimeter; coefficients in
-output/tables/size_perimeter_fit.csv).
+condition on its training rows (committor.database.size_perimeter_coefficients).
 
 size_perimeter_map: the labelled configurations of one condition in the
 (n, P) plane, coloured by p_B, with the fitted isocommittor lines
@@ -21,6 +20,7 @@ import argparse
 
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 
 from committor import conditions, coordinates, database, plotting
 
@@ -85,9 +85,11 @@ def main():
     args = p.parse_args()
     plotting.set_style()
 
-    fits = with_condition(database.size_perimeter_fits())
+    fits = with_condition(pd.DataFrame([
+        {"beta": c.beta, "h": c.h, **database.size_perimeter_coefficients(c.tag)}
+        for c in conditions.load_conditions()]))
     print(fits.assign(b_over_a=fits["b"] / fits["a"])[
-        ["tag", "regime", "a", "b", "c", "b_over_a", "nll", "n_train"]].round(4).to_string(index=False))
+        ["tag", "regime", "a", "b", "c", "b_over_a"]].round(4).to_string(index=False))
     tag = conditions.tag(*(float(v) for v in args.example.split(",")))
     plotting.save(plot_map(tag, fits[fits["tag"] == tag].iloc[0]), "size_perimeter_map")
     plotting.save(plot_weights(fits), "size_perimeter_weights")

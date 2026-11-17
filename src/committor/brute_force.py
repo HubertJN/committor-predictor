@@ -7,40 +7,22 @@ lambda, so the cumulative count is K(t) = n (1 - exp(-lambda (t - t_ind))).
 t_ind is the last sample before the first nucleation. Rates per site are
 lambda / L^2.
 
-Likelihood
-----------
+Fit
+---
 Sample i is taken dt_i after sample i-1. Of the R_i systems still unnucleated
-at sample i-1, k_i nucleate in that interval, each independently with
-probability p_i = 1 - exp(-lambda dt_i), so k_i ~ Binomial(R_i, p_i). Write
-dp_i for the derivative of p_i with respect to lambda, dt_i exp(-lambda dt_i).
-The log-likelihood
+at sample i-1, dK_i nucleate in that interval, each independently with
+probability p_i = 1 - exp(-lambda dt_i), so dK_i ~ Binomial(R_i, p_i). The
+log-likelihood
 
-    log L(lambda) = sum_i [k_i log p_i + (R_i - k_i) log(1 - p_i)]
+    log L(lambda) = sum_i dK_i log p_i - (R_i - dK_i) lambda dt_i
 
-has the score (its derivative)
+is maximised over log(lambda), which keeps lambda positive, with
+scipy.optimize.minimize_scalar (fit_lambda). The standard error is
+1 / sqrt(I), with I the Fisher information
 
-    U(lambda) = sum_i dp_i (k_i - R_i p_i) / (p_i (1 - p_i)).
+    I = sum_i R_i dt_i^2 exp(-lambda dt_i) / p_i,
 
-Fisher scoring
---------------
-lambda is the root of U = 0, found by Fisher scoring: Newton-Raphson on U, but
-with the expected information in place of the observed one (minus the second
-derivative of log L). The expected information of a binomial count is
-
-    I(lambda) = sum_i R_i dp_i^2 / (p_i (1 - p_i)),
-
-and each iteration sets lambda <- lambda + U(lambda) / I(lambda). It needs only
-first derivatives of p_i, and I > 0 always, so the step goes uphill in log L.
-The start is the lambda that matches the final nucleated fraction,
--log(1 - K_end / n) / t_end. A step that would make lambda <= 0 is replaced by
-halving lambda, and the iteration stops when lambda changes by less than a
-relative tol.
-
-Uncertainty
------------
-At the maximum, Var(lambda) is approximately 1 / I(lambda), so the standard
-error is 1 / sqrt(I) (expected, not observed, information) and the interval
-is lambda +- 1.96 se, the normal 95% one.
+and the interval is lambda +- 1.96 se, the normal 95% one.
 
 Input files (nucleation_{tag}.npz) are written by GASP; this module only fits.
 """
@@ -90,6 +72,10 @@ def fit_lambda(n, times, K):
     dt = np.diff(t, prepend=0.0)                  # length of each interval
     dK = np.diff(K, prepend=0.0)                  # new nucleations in each interval
     remaining = n - (K - dK)                      # survivors at the start of each interval
+    # a zero-length interval (times[0] == 0) has p = 0 and no events: it adds nothing
+    if np.any(dK[dt == 0] > 0):
+        raise ValueError("events at time 0 cannot come from a positive rate")
+    dt, dK, remaining = dt[dt > 0], dK[dt > 0], remaining[dt > 0]
 
     def neg_log_likelihood(log_lam):
         lam = np.exp(log_lam)
