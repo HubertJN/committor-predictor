@@ -1,12 +1,12 @@
-"""Figures on committor fidelity: E[p_B|q], SD[p_B|q], omega^2 and a histogram test.
+"""Figures on committor fidelity: E[p_B|q], SD[p_B|q], the residual and a histogram test.
 
 The brute-force committor is averaged in equal-occupancy bins of each
 coordinate (committor.fidelity) on the held-out test set of the CNN. Writes
 into output/figures:
     conditional_curves.svg  E[p_B|q] +- SD[p_B|q] against the quantile rank of
                             each coordinate, at the --example condition
-    fidelity_vs_beta.svg    omega^2 of each coordinate with its 95% bootstrap
-                            interval at every condition, from
+    fidelity_vs_beta.svg    residual sqrt(E Var[p_B|q]) of each coordinate at
+                            every condition, from
                             output/tables/fidelity.csv (scripts/tables/fidelity.py)
     histogram_test.svg      p_B of the configurations within +-10% of a ladder
                             of LGCS values (default the 30, 50, 70 and 90th
@@ -22,6 +22,7 @@ import argparse
 
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.ticker import FuncFormatter, NullFormatter
 
 from committor import conditions, database, fidelity, plotting, training_data
 
@@ -38,7 +39,7 @@ def plot_curves(table, names, tag, n_bins):
         ax.fill_between(rank, np.clip(s["mean"] - sd, 0, 1), np.clip(s["mean"] + sd, 0, 1),
                         color=style["color"], alpha=0.25, lw=0)
         ax.plot(rank, s["mean"], "-", marker=style["marker"], ms=4, color=style["color"])
-        ax.set_title(rf"{style['label']}  ($\omega^2={s['omega2']:.3f}$)")
+        ax.set_title(rf"{style['label']}  (residual ${s['rms_residual']:.3f}$)")
         ax.set_xlabel("quantile rank of coordinate")
         ax.set_ylim(-0.02, 1.02)
         ax.grid(alpha=0.2)
@@ -50,19 +51,23 @@ def plot_curves(table, names, tag, n_bins):
 
 
 def plot_fidelity_vs_beta(summary, names):
-    fig, ax = plt.subplots(figsize=(7.2, 4.4))
-    for name in names:
+    fig, ax = plt.subplots(figsize=(7.2, 4.6))
+    # the three fields of a beta share an x position; offset the coordinates so none hides another
+    offsets = (np.arange(len(names)) - (len(names) - 1) / 2) * 0.0012
+    for name, offset in zip(names, offsets):
         rows = summary[summary["coordinate"] == name].sort_values(["beta", "h"])
         style = plotting.STYLES[name]
-        ax.errorbar(rows["beta"], rows["omega2"],
-                    yerr=[rows["omega2"] - rows["omega2_low"], rows["omega2_high"] - rows["omega2"]],
-                    marker=style["marker"], ms=5, lw=0, elinewidth=1.2, capsize=2,
-                    color=style["color"], label=style["label"])
+        ax.plot(rows["beta"] + offset, rows["rms_residual"], style["marker"], ms=5,
+                color=style["color"], label=style["label"])
     ax.set_xlabel(r"$\beta$")
-    ax.set_ylabel(r"committor fidelity $\omega^2$")
-    ax.set_ylim(-0.05, 1.05)
+    ax.set_ylabel(r"committor residual $\sqrt{E\,\mathrm{Var}[p_B\,|\,q]}$")
+    ax.set_yscale("log")
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
+    ax.yaxis.set_minor_formatter(NullFormatter())
+    ax.set_yticks([0.02, 0.03, 0.05, 0.1, 0.15])
     ax.grid(alpha=0.2)
-    ax.legend(frameon=False, ncol=2, loc="center")
+    ax.legend(frameon=False, ncol=len(names), loc="lower center", bbox_to_anchor=(0.5, 1.0),
+              fontsize=plotting.FONT_SIZE * 0.75, handletextpad=0.3, columnspacing=1.0)
     fig.tight_layout()
     return fig
 

@@ -63,7 +63,7 @@ With trained models in place, `scripts/run_all.sh` runs steps 3 to 6.
 |--------|-------|
 | `nucleation.py` | MSM rate of every coordinate against brute force, all conditions |
 | `fidelity_ladder.py` | rate error against committor fidelity; rate against selected lag |
-| `conditional_committor.py` | mean and spread of p_B along each coordinate; omega^2; histogram test |
+| `conditional_committor.py` | mean and spread of p_B along each coordinate; the residual against beta; histogram test |
 | `lagtime.py` | implied timescale and rate against lag |
 | `its_diagnostic.py` | implied timescales of one condition, with the selected lag |
 | `transition_path_time.py` | transition path times against the selected lags |
@@ -83,7 +83,7 @@ With trained models in place, `scripts/run_all.sh` runs steps 3 to 6.
   - `database` - builds and reads the labelled set and the trajectory table
   - `msm`, `analysis` - states, counts, lag selection and rates; the state bounds of each
     coordinate
-  - `fidelity` - committor fidelity of a coordinate (eta^2, omega^2, residual scatter)
+  - `fidelity` - committor fidelity of a coordinate (residual scatter, its ratio to the CNN's, eta^2)
   - `plotting` - styles and result readers shared by the figure scripts
 - `scripts/` - the programs of the pipeline table above, and `parameter_search.py`
 - `config/` - `conditions.csv`, `parameter_search.csv`

@@ -7,7 +7,8 @@ row per (architecture, seed) to output/tables/parameter_search.csv:
 
     channels, cnn_layers, fc_layers, seed, epochs, params, train_s,
     val_loss, val_floor, then for the validation set (val_) and the test set
-    (test_): omega2, rms_residual, rmse_p, logodds_rmse
+    (test_): rms_residual, rmse_p, logodds_rmse (tables written before
+    2026-11-17 also have omega2)
 
 The scores are committor.fidelity.prediction_scores of the predicted log-odds
 against the labels. Architectures
@@ -74,9 +75,9 @@ def main():
             pd.DataFrame([row]).to_csv(args.out, mode="a", header=not args.out.exists(),
                                        index=False)
             logger.info("[%2d] ch %2d cnn %d fc %d seed %d: %6d params, %5.0f s, val residual "
-                        "%.4f omega2 %.4f, loss %.4f (floor %.4f)", i, channels, cnn_layers,
+                        "%.4f, loss %.4f (floor %.4f)", i, channels, cnn_layers,
                         fc_layers, seed, row["params"], train_s, row["val_rms_residual"],
-                        row["val_omega2"], row["val_loss"], row["val_floor"])
+                        row["val_loss"], row["val_floor"])
 
 
 if __name__ == "__main__":

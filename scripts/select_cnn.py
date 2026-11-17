@@ -45,7 +45,7 @@ def choose_architecture(tag, tolerance):
     print(f"{len(search)} architectures; best validation residual {best:.4f}; "
           f"{len(near)} within {tolerance}:")
     print(near.sort_values(["params", "train_s"])[
-        ["channels", "cnn_layers", "fc_layers", "params", "val_rms_residual", "val_omega2",
+        ["channels", "cnn_layers", "fc_layers", "params", "val_rms_residual",
          "train_s"]].to_string(index=False))
     chosen = near.sort_values(["params", "train_s"]).iloc[0].to_dict()
     chosen = {k: int(chosen[k]) for k in ("channels", "cnn_layers", "fc_layers", "params")}
@@ -64,7 +64,7 @@ def choose_data_size(tolerance):
     table = pd.read_csv(paths.data_size_file())
     table = table[table["steps"] == config["steps"]]
     near, best = within(table, tolerance)
-    print(table[["train_per_bin", "n_train", "epochs", "val_rms_residual", "val_omega2"]]
+    print(table[["train_per_bin", "n_train", "epochs", "val_rms_residual"]]
           .to_string(index=False))
     smallest = int(near["train_per_bin"].min())
     cap = min(training.train_per_bin_available(database.read_labelled(c.tag)["pb"])

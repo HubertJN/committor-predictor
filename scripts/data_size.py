@@ -6,7 +6,8 @@ optimizer steps (--steps), and appends one row per size to
 output/tables/data_size.csv:
 
     train_per_bin, n_train, epochs, steps, train_s, val_loss, val_floor, then
-    val_ and test_ omega2, rms_residual, rmse_p, logodds_rmse
+    val_ and test_ rms_residual, rmse_p, logodds_rmse (tables written before
+    2026-11-17 also have omega2)
 
 The validation and test sets are those of the full split at every size
 (committor.training.load_labelled with train_per_bin), so the sizes are scored
@@ -76,9 +77,9 @@ def main():
             row.update({f"{prefix}_{key}": v
                         for key, v in fidelity.prediction_scores(z, pb[data[part]]).items()})
         pd.DataFrame([row]).to_csv(args.out, mode="a", header=not args.out.exists(), index=False)
-        logger.info("%4d per bin (%5d train, %5d epochs): %5.0f s, val residual %.4f omega2 %.4f, "
+        logger.info("%4d per bin (%5d train, %5d epochs): %5.0f s, val residual %.4f, "
                     "loss %.4f (floor %.4f)", k, row["n_train"], row["epochs"], train_s,
-                    row["val_rms_residual"], row["val_omega2"], row["val_loss"], row["val_floor"])
+                    row["val_rms_residual"], row["val_loss"], row["val_floor"])
 
 
 if __name__ == "__main__":

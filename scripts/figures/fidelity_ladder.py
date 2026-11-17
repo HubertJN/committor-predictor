@@ -29,9 +29,9 @@ def collect_points():
     Returns
     -------
     pandas.DataFrame with tag, regime, coordinate, lag, ratio, log_error,
-    rms_residual and omega2.
+    rms_residual and eta2.
     """
-    fidelity = plotting.load_fidelity()[["tag", "coordinate", "rms_residual", "omega2"]]
+    fidelity = plotting.load_fidelity()[["tag", "coordinate", "rms_residual", "eta2"]]
     points = plotting.load_rates().merge(fidelity, on=["tag", "coordinate"])
     points = points[np.isfinite(points["ratio"]) & (points["ratio"] > 0)]
     return points.assign(log_error=np.abs(np.log(points["ratio"])))
@@ -90,12 +90,12 @@ def plot_lag_sensitivity(points, names):
 
 
 def print_report(points, names):
-    print(f"{'coordinate':>14}{'resid':>9}{'omega2':>9}{'geo J/J_BF':>12}{'|ln r|':>9}{'r(lag)':>9}"
+    print(f"{'coordinate':>14}{'resid':>9}{'eta2':>9}{'geo J/J_BF':>12}{'|ln r|':>9}{'r(lag)':>9}"
           f"{'n':>4}   lags of |ln r| > ln 1.25")
     for name in names:
         subset = points[points["coordinate"] == name]
         large = sorted(subset["lag"][subset["log_error"] > np.log(1.25)].astype(int))
-        print(f"{name:>14}{subset['rms_residual'].median():>9.3f}{subset['omega2'].median():>9.3f}"
+        print(f"{name:>14}{subset['rms_residual'].median():>9.3f}{subset['eta2'].median():>9.3f}"
               f"{np.exp(np.log(subset['ratio']).mean()):>12.3f}{subset['log_error'].median():>9.3f}"
               f"{lag_correlation(subset):>+9.2f}{len(subset):>4d}   {large}")
     r = np.corrcoef(np.log(points["rms_residual"]), np.log(points["log_error"]))[0, 1]

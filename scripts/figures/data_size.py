@@ -56,7 +56,7 @@ def main():
     fidelity = fidelity[fidelity["tag"] == TAG]
     others = {name: float(fidelity.loc[fidelity["coordinate"] == name, "rms_residual"].iloc[0])
               for name in plotting.coordinates_in(fidelity) if name != "cnn"}
-    print(table[["train_per_bin", "n_train", "test_rms_residual", "test_omega2"]].to_string(index=False))
+    print(table[["train_per_bin", "n_train", "test_rms_residual"]].to_string(index=False))
     plotting.save(plot(table, others, config["train_per_bin"]), "data_size")
 
 
