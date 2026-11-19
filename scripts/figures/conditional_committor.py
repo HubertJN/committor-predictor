@@ -13,6 +13,8 @@ into output/figures:
 
 Example:
     python scripts/figures/conditional_committor.py
+    python scripts/figures/conditional_committor.py --example 0.511,0.058 \
+        --coordinates cnn lgcs fk --no-residual   # thesis
 """
 
 import argparse
@@ -23,7 +25,7 @@ import numpy as np
 from committor import conditions, coordinates, database, fidelity, plotting, training_data
 
 
-def plot_curves(table, names, tag, n_bins):
+def plot_curves(table, names, tag, n_bins, residual=True):
     """Conditional mean and spread of p_B against the quantile rank of each coordinate."""
     fig, axes = plt.subplots(1, len(names), figsize=(3.4 * len(names), 3.8), sharey=True)
     for ax, name in zip(axes, names):
@@ -35,7 +37,8 @@ def plot_curves(table, names, tag, n_bins):
         ax.fill_between(rank, np.clip(s["mean"] - sd, 0, 1), np.clip(s["mean"] + sd, 0, 1),
                         color=style["color"], alpha=0.25, lw=0)
         ax.plot(rank, s["mean"], "-", marker=style["marker"], ms=4, color=style["color"])
-        ax.set_title(rf"{style['label']}  (residual ${s['rms_residual']:.3f}$)")
+        ax.set_title(rf"{style['label']}  (residual ${s['rms_residual']:.3f}$)" if residual
+                     else style["label"])
         ax.set_xlabel("quantile rank of coordinate")
         ax.set_ylim(-0.02, 1.02)
         ax.grid(alpha=0.2)
@@ -76,12 +79,16 @@ def main():
                    help="LGCS values of the histogram test (default 30-90th percentiles)")
     p.add_argument("--ladder-width", type=float, default=0.1,
                    help="fractional half-width of each LGCS window")
+    p.add_argument("--coordinates", nargs="+", default=list(coordinates.NAMES),
+                   choices=list(coordinates.NAMES), help="panels of the curves figure")
+    p.add_argument("--no-residual", action="store_true",
+                   help="leave the residual out of the panel titles")
     args = p.parse_args()
     plotting.set_style()
     tag = conditions.tag(*(float(v) for v in args.example.split(",")))
 
-    plotting.save(plot_curves(database.test_set(tag)[1], coordinates.NAMES, tag, args.n_bins),
-                  "conditional_curves")
+    plotting.save(plot_curves(database.test_set(tag)[1], args.coordinates, tag, args.n_bins,
+                              residual=not args.no_residual), "conditional_curves")
 
     labelled = database.read_labelled(tag)
     labelled = labelled[training_data.split_labels(labelled["pb"]) != ""]

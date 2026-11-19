@@ -62,6 +62,7 @@ With trained models in place, `scripts/run_all.sh` runs steps 3 to 6.
 | script | shows |
 |--------|-------|
 | `nucleation.py` | MSM rate of every coordinate against brute force, all conditions |
+| `rate_differences.py` | \|J_MSM - J_BF\| / J_BF against beta, per regime |
 | `fidelity_ladder.py` | rate error against committor fidelity |
 | `conditional_committor.py` | mean and spread of p_B along each coordinate; histogram test |
 | `rate_lag.py` | MSM rate against lag, and the lag each coordinate needs against its fidelity |

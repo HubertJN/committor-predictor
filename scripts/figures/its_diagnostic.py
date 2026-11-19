@@ -7,6 +7,7 @@ scripts/run_msm.py). The circled point is the selected lag.
 Example:
     python scripts/figures/its_diagnostic.py
     python scripts/figures/its_diagnostic.py --condition 0.511,0.058 --coordinates cnn lgcs
+    python scripts/figures/its_diagnostic.py --coordinates cnn lgcs --min-lag 8 --stacked   # thesis
 """
 
 import argparse
@@ -38,19 +39,28 @@ def main():
     p.add_argument("--condition", default="0.550,0.070", help="beta,h")
     p.add_argument("--coordinates", nargs="+", default=None, choices=list(plotting.STYLES),
                    help="default: every coordinate in rates.csv")
+    p.add_argument("--min-lag", type=int, default=1, help="leave out shorter stored lags")
+    p.add_argument("--stacked", action="store_true", help="panels in a column, not a row")
     args = p.parse_args()
     plotting.set_style()
     tag = conditions.tag(*(float(v) for v in args.condition.split(",")))
     rates = plotting.load_rates()
     names = args.coordinates or plotting.coordinates_in(rates[rates["tag"] == tag])
 
-    fig, axes = plt.subplots(1, len(names), figsize=(3.8 * len(names), 4.0), sharey=True)
+    if args.stacked:
+        fig, axes = plt.subplots(len(names), 1, figsize=(4.6, 3.4 * len(names)))
+    else:
+        fig, axes = plt.subplots(1, len(names), figsize=(3.8 * len(names), 4.0), sharey=True)
     axes = np.atleast_1d(axes)
     for ax, name in zip(axes, names):
         result = plotting.load_msm(tag, name)
+        keep = result["lags"] >= args.min_lag
+        result = {"lags": result["lags"][keep], "timescales": result["timescales"][keep],
+                  "selected_lag": result["selected_lag"]}
         print(f"{name}: selected lag {int(result['selected_lag'])}")
         plot_panel(ax, result, plotting.STYLES[name]["label"])
-    axes[0].set_ylabel("Implied timescale")
+    for ax in axes if args.stacked else axes[:1]:
+        ax.set_ylabel("Implied timescale")
     axes[0].legend(frameon=False, fontsize="small", loc="lower right")
     fig.tight_layout()
     plotting.save(fig, "its_diagnostic")
