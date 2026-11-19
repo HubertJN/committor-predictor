@@ -62,15 +62,14 @@ With trained models in place, `scripts/run_all.sh` runs steps 3 to 6.
 | script | shows |
 |--------|-------|
 | `nucleation.py` | MSM rate of every coordinate against brute force, all conditions |
-| `fidelity_ladder.py` | rate error against committor fidelity; rate against selected lag |
-| `conditional_committor.py` | mean and spread of p_B along each coordinate; the residual against beta; histogram test |
-| `lagtime.py` | implied timescale and rate against lag |
+| `fidelity_ladder.py` | rate error against committor fidelity |
+| `conditional_committor.py` | mean and spread of p_B along each coordinate; histogram test |
+| `rate_lag.py` | MSM rate against lag, and the lag each coordinate needs against its fidelity |
 | `its_diagnostic.py` | implied timescales of one condition, with the selected lag |
 | `transition_path_time.py` | transition path times against the selected lags |
 | `mle.py` | brute-force nucleated fraction with the fitted rate |
 | `parameter_search.py` | CNN error over the architecture scan (`config/parameter_search.csv`) |
 | `saliency.py` | what the CNN looks at, for two configurations with the same LGCS |
-| `size_perimeter.py` | the size and perimeter fit: p_B over (n, P) with its isocommittor lines, and the fitted perimeter weight against the field |
 
 ## Layout
 
