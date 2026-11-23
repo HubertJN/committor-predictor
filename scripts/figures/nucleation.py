@@ -8,6 +8,7 @@ condition are spread sideways so that they do not hide each other.
 Example:
     python scripts/figures/nucleation.py
     python scripts/figures/nucleation.py --coordinates cnn lgcs fk --height 7 --font-size 20   # thesis
+    python scripts/figures/nucleation.py --height 7 --font-size 20 --legend-columns 3   # paper
 """
 
 import argparse
@@ -60,7 +61,7 @@ def label_points(ax, points):
         placed.append(box)
 
 
-def plot(rates, names, figsize=(12.0, 4.6)):
+def plot(rates, names, figsize=(12.0, 4.6), legend_columns=None):
     """Rates against beta.
 
     Parameters
@@ -69,6 +70,8 @@ def plot(rates, names, figsize=(12.0, 4.6)):
         From plotting.load_rates.
     names : list of str
         Coordinates to show.
+    legend_columns : int, optional
+        Columns of the legend below the axes; default one row.
     """
     betas = sorted(rates["beta"].unique())
     colors = {b: plt.get_cmap("tab10")(i % 10) for i, b in enumerate(betas)}
@@ -102,7 +105,7 @@ def plot(rates, names, figsize=(12.0, 4.6)):
     handles.append(Line2D([0], [0], color="black", marker="x", linestyle="None", markersize=8,
                           label="Brute force"))
     ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, -0.2),
-              ncol=len(handles), fontsize=plotting.FONT_SIZE * 0.9)
+              ncol=legend_columns or len(handles), fontsize=plotting.FONT_SIZE * 0.9)
     fig.tight_layout()
     fig.canvas.draw()
     label_points(ax, [(r.beta, r.rate_bf, f"h={r.h:.3f}", colors[r.beta])
@@ -117,12 +120,14 @@ def main():
                    help="default: every coordinate in rates.csv")
     p.add_argument("--height", type=float, default=4.6, help="figure height in inches")
     p.add_argument("--font-size", type=float, default=plotting.FONT_SIZE)
+    p.add_argument("--legend-columns", type=int, default=None, help="default: one row")
     args = p.parse_args()
     plotting.FONT_SIZE = args.font_size
     plotting.set_style()
     rates = plotting.load_rates()
     plotting.save(plot(rates, args.coordinates or plotting.coordinates_in(rates),
-                       figsize=(12.0, args.height)), "nucleation")
+                       figsize=(12.0, args.height),
+                       legend_columns=args.legend_columns), "nucleation")
 
 
 if __name__ == "__main__":
