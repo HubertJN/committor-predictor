@@ -46,7 +46,7 @@ def plot(search, chosen):
         ax.set_visible(False)
     fig.tight_layout(rect=[0, 0, 0.9, 1])
     fig.colorbar(im, cax=fig.add_axes([0.92, 0.15, 0.02, 0.7]),
-                 label=r"validation residual $\sqrt{E\,\mathrm{Var}[p_B|z]}$")
+                 label="validation residual")
     return fig
 
 

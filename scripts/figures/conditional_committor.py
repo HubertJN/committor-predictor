@@ -42,7 +42,7 @@ def plot_curves(table, names, tag, n_bins, residual=True):
         ax.set_xlabel("quantile rank of coordinate")
         ax.set_ylim(-0.02, 1.02)
         ax.grid(alpha=0.2)
-    axes[0].set_ylabel(r"$E[p_B\,|\,q]\ \pm\ \mathrm{SD}[p_B\,|\,q]$")
+    axes[0].set_ylabel("mean committor")
     beta, h = tag.split("_")
     fig.suptitle(rf"$\beta={beta}$, $h={h}$")
     fig.tight_layout()

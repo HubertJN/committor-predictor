@@ -7,6 +7,7 @@ condition are spread sideways so that they do not hide each other.
 
 Example:
     python scripts/figures/nucleation.py
+    python scripts/figures/nucleation.py --coordinates cnn lgcs fk --height 7 --font-size 20   # thesis
 """
 
 import argparse
@@ -39,8 +40,9 @@ def label_points(ax, points):
     placed = []
     for x, y, text, color in points:
         fx, fy = (x - x0) / (x1 - x0), (np.log10(y) - y0) / (y1 - y0)
-        dx = -24 if fx > 0.82 else 24
-        dy = -11 if fy > 0.82 else 11
+        scale = plotting.FONT_SIZE / 13  # offsets grow with the label font
+        dx = (-24 if fx > 0.82 else 24) * scale
+        dy = (-11 if fy > 0.82 else 11) * scale
         # above or below first, clear of the markers spread to either side of the cross
         offsets = [(0, dy), (0, -dy), (dx, dy), (dx, -dy), (-dx, dy), (-dx, -dy), (0, 1.8 * dy),
                    (0, -1.8 * dy)]
@@ -113,10 +115,14 @@ def main():
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--coordinates", nargs="+", default=None, choices=list(plotting.STYLES),
                    help="default: every coordinate in rates.csv")
+    p.add_argument("--height", type=float, default=4.6, help="figure height in inches")
+    p.add_argument("--font-size", type=float, default=plotting.FONT_SIZE)
     args = p.parse_args()
+    plotting.FONT_SIZE = args.font_size
     plotting.set_style()
     rates = plotting.load_rates()
-    plotting.save(plot(rates, args.coordinates or plotting.coordinates_in(rates)), "nucleation")
+    plotting.save(plot(rates, args.coordinates or plotting.coordinates_in(rates),
+                       figsize=(12.0, args.height)), "nucleation")
 
 
 if __name__ == "__main__":
