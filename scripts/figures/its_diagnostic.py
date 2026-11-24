@@ -8,6 +8,7 @@ Example:
     python scripts/figures/its_diagnostic.py
     python scripts/figures/its_diagnostic.py --condition 0.511,0.058 --coordinates cnn lgcs
     python scripts/figures/its_diagnostic.py --coordinates cnn lgcs --min-lag 8 --stacked   # thesis
+    python scripts/figures/its_diagnostic.py --columns 3   # paper
 """
 
 import argparse
@@ -41,6 +42,8 @@ def main():
                    help="default: every coordinate in rates.csv")
     p.add_argument("--min-lag", type=int, default=1, help="leave out shorter stored lags")
     p.add_argument("--stacked", action="store_true", help="panels in a column, not a row")
+    p.add_argument("--columns", type=int, default=None,
+                   help="panels per row, with a short last row centred (e.g. 3 gives 3 + 2)")
     args = p.parse_args()
     plotting.set_style()
     tag = conditions.tag(*(float(v) for v in args.condition.split(",")))
@@ -49,6 +52,8 @@ def main():
 
     if args.stacked:
         fig, axes = plt.subplots(len(names), 1, figsize=(4.6, 3.4 * len(names)))
+    elif args.columns:
+        fig, axes = plotting.centred_grid(len(names), args.columns)
     else:
         fig, axes = plt.subplots(1, len(names), figsize=(3.8 * len(names), 4.0), sharey=True)
     axes = np.atleast_1d(axes)
@@ -59,7 +64,9 @@ def main():
                   "selected_lag": result["selected_lag"]}
         print(f"{name}: selected lag {int(result['selected_lag'])}")
         plot_panel(ax, result, plotting.STYLES[name]["label"])
-    for ax in axes if args.stacked else axes[:1]:
+    first_in_row = (axes if args.stacked else axes[::args.columns] if args.columns
+                    else axes[:1])
+    for ax in first_in_row:
         ax.set_ylabel("Implied timescale")
     axes[0].legend(frameon=False, fontsize="small", loc="lower right")
     fig.tight_layout()

@@ -31,7 +31,7 @@ def plot(table):
     ax.yaxis.set_major_formatter(plain)
     ax.yaxis.set_minor_formatter(plain)
     ax.set_xlabel("labelled training configurations")
-    ax.set_ylabel(r"residual $\sqrt{E\,\mathrm{Var}[p_B|q]}$")
+    ax.set_ylabel(r"residual $\sigma_\mathrm{res}$")
     ax.grid(alpha=0.2, which="both")
     ax.legend(frameon=False, fontsize=plotting.FONT_SIZE * 0.75)
     fig.tight_layout()

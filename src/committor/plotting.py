@@ -53,6 +53,27 @@ def coordinates_in(table):
     return [name for name in STYLES if name in set(table["coordinate"])]
 
 
+def centred_grid(n, columns, panel=(3.8, 3.6)):
+    """Figure with n panels, `columns` per row, the last row centred.
+
+    Each panel spans two cells of a grid twice as wide, so a short last row can
+    shift by half a panel.
+
+    Returns
+    -------
+    fig, numpy array of the n axes in reading order
+    """
+    rows = -(-n // columns)
+    fig = plt.figure(figsize=(panel[0] * columns, panel[1] * rows))
+    spec = fig.add_gridspec(rows, 2 * columns)
+    axes = []
+    for i in range(n):
+        row, col = divmod(i, columns)
+        shift = columns - min(columns, n - row * columns)  # empty half-cells on each side
+        axes.append(fig.add_subplot(spec[row, shift + 2 * col: shift + 2 * col + 2]))
+    return fig, np.array(axes)
+
+
 def save(fig, name):
     """Write fig to output/figures/{name}.svg, close it and print the path."""
     out = paths.figure_dir() / f"{name}.svg"

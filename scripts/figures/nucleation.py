@@ -8,7 +8,7 @@ condition are spread sideways so that they do not hide each other.
 Example:
     python scripts/figures/nucleation.py
     python scripts/figures/nucleation.py --coordinates cnn lgcs fk --height 7 --font-size 20   # thesis
-    python scripts/figures/nucleation.py --height 7 --font-size 20 --legend-columns 3   # paper
+    python scripts/figures/nucleation.py --height 4.8 --font-size 16 --legend-font-size 14   # paper
 """
 
 import argparse
@@ -27,9 +27,19 @@ def errorbar(ax, x, rate, low, high, **kwargs):
     ax.errorbar([x], [rate], yerr=yerr, linestyle="None", capsize=2, capthick=1.0, **kwargs)
 
 
+def data_boxes(ax, renderer):
+    """Display boxes of every marker and error bar drawn on the axes."""
+    boxes = [line.get_window_extent(renderer) for line in ax.lines]
+    for collection in ax.collections:  # error bars
+        for path in collection.get_paths():
+            boxes.append(path.get_extents(collection.get_transform()))
+    return [b for b in boxes if b.width > 0 or b.height > 0]
+
+
 def label_points(ax, points):
     """Write a label next to each point, trying offsets until one fits inside the axes
-    without overlapping an earlier label.
+    without overlapping an earlier label or any marker or error bar; where none fits,
+    the offset with the fewest overlaps is kept.
 
     Parameters
     ----------
@@ -37,6 +47,7 @@ def label_points(ax, points):
     """
     renderer = ax.figure.canvas.get_renderer()
     axes_box = ax.get_window_extent(renderer)
+    obstacles = data_boxes(ax, renderer)
     (x0, x1), (y0, y1) = ax.get_xlim(), np.log10(ax.get_ylim())
     placed = []
     for x, y, text, color in points:
@@ -45,9 +56,10 @@ def label_points(ax, points):
         dx = (-24 if fx > 0.82 else 24) * scale
         dy = (-11 if fy > 0.82 else 11) * scale
         # above or below first, clear of the markers spread to either side of the cross
-        offsets = [(0, dy), (0, -dy), (dx, dy), (dx, -dy), (-dx, dy), (-dx, -dy), (0, 1.8 * dy),
-                   (0, -1.8 * dy)]
-        for i, (ox, oy) in enumerate(offsets):
+        offsets = [(0, dy), (0, -dy), (dx, dy), (dx, -dy), (-dx, dy), (-dx, -dy)]
+        offsets += [(ox, k * oy) for k in (1.8, 2.6) for ox, oy in offsets[:6]]
+        best = None
+        for ox, oy in offsets:
             label = ax.annotate(text, (x, y), xytext=(ox, oy), textcoords="offset points",
                                 ha="center" if ox == 0 else "right" if ox < 0 else "left",
                                 va="top" if oy < 0 else "bottom",
@@ -55,13 +67,19 @@ def label_points(ax, points):
             box = label.get_window_extent(renderer).expanded(1.08, 1.15)
             inside = (box.x0 >= axes_box.x0 and box.x1 <= axes_box.x1
                       and box.y0 >= axes_box.y0 and box.y1 <= axes_box.y1)
-            if i == len(offsets) - 1 or (inside and not any(box.overlaps(b) for b in placed)):
-                break  # the last offset is the fallback
-            label.remove()
-        placed.append(box)
+            clashes = sum(box.overlaps(b) for b in placed + obstacles) + (0 if inside else 100)
+            if best is None or clashes < best[0]:
+                if best is not None:
+                    best[1].remove()
+                best = (clashes, label, box)
+            else:
+                label.remove()
+            if clashes == 0:
+                break
+        placed.append(best[2])
 
 
-def plot(rates, names, figsize=(12.0, 4.6), legend_columns=None):
+def plot(rates, names, figsize=(12.0, 4.6), legend_columns=None, legend_font_size=None):
     """Rates against beta.
 
     Parameters
@@ -72,6 +90,8 @@ def plot(rates, names, figsize=(12.0, 4.6), legend_columns=None):
         Coordinates to show.
     legend_columns : int, optional
         Columns of the legend below the axes; default one row.
+    legend_font_size : float, optional
+        Default 0.9 of the font size.
     """
     betas = sorted(rates["beta"].unique())
     colors = {b: plt.get_cmap("tab10")(i % 10) for i, b in enumerate(betas)}
@@ -105,7 +125,7 @@ def plot(rates, names, figsize=(12.0, 4.6), legend_columns=None):
     handles.append(Line2D([0], [0], color="black", marker="x", linestyle="None", markersize=8,
                           label="Brute force"))
     ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, -0.2),
-              ncol=legend_columns or len(handles), fontsize=plotting.FONT_SIZE * 0.9)
+              ncol=legend_columns or len(handles), fontsize=legend_font_size or plotting.FONT_SIZE * 0.9)
     fig.tight_layout()
     fig.canvas.draw()
     label_points(ax, [(r.beta, r.rate_bf, f"h={r.h:.3f}", colors[r.beta])
@@ -121,13 +141,16 @@ def main():
     p.add_argument("--height", type=float, default=4.6, help="figure height in inches")
     p.add_argument("--font-size", type=float, default=plotting.FONT_SIZE)
     p.add_argument("--legend-columns", type=int, default=None, help="default: one row")
+    p.add_argument("--legend-font-size", type=float, default=None,
+                   help="default: 0.9 of the font size")
     args = p.parse_args()
     plotting.FONT_SIZE = args.font_size
     plotting.set_style()
     rates = plotting.load_rates()
     plotting.save(plot(rates, args.coordinates or plotting.coordinates_in(rates),
                        figsize=(12.0, args.height),
-                       legend_columns=args.legend_columns), "nucleation")
+                       legend_columns=args.legend_columns,
+                       legend_font_size=args.legend_font_size), "nucleation")
 
 
 if __name__ == "__main__":

@@ -15,6 +15,7 @@ prediction of both configurations are printed and written in the panel titles.
 
 Example:
     python scripts/figures/saliency.py
+    python scripts/figures/saliency.py --letters-only   # paper
 """
 
 import argparse
@@ -106,6 +107,8 @@ def main():
     p.add_argument("--condition", default="0.511,0.058", help="beta,h")
     p.add_argument("--tolerance", type=float, default=0.02,
                    help="largest relative difference in LGCS within the pair")
+    p.add_argument("--letters-only", action="store_true",
+                   help="panel titles (a) and (b) only; the values go in the caption")
     args = p.parse_args()
     plotting.set_style()
     tag = conditions.tag(*(float(v) for v in args.condition.split(",")))
@@ -121,6 +124,9 @@ def main():
               f"{row['pb']:.3f} +- {row['pb_err']:.3f}, p_B-NN {row['cnn']:.3f}")
         grid = centre_largest_cluster(grids[i])
         plot_panel(ax, grid, saliency(net, grid))
+        if args.letters_only:
+            ax.set_title(f"({letter})")
+            continue
         ax.set_title(rf"({letter}) LGCS $={row['lgcs']:.0f}$, $p_B={row['pb']:.2f}$, "
                      rf"$p_B$-NN $={row['cnn']:.2f}$")
     fig.tight_layout()

@@ -12,12 +12,15 @@ with ln|ln(J_MSM / J_BF)|.
 
 Example:
     python scripts/figures/fidelity_ladder.py
+    python scripts/figures/fidelity_ladder.py --ymin 5e-4 --legend-bottom --height 4.2 --font-size 15 \
+        --legend-font-size 10.5   # paper
 """
 
 import argparse
 
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.ticker import FixedLocator, FuncFormatter, NullFormatter
 
 from committor import plotting
 
@@ -43,8 +46,13 @@ def lag_correlation(points):
     return float(np.corrcoef(np.log(points["lag"]), np.log(points["log_error"] + 1e-9))[0, 1])
 
 
-def plot_ladder(points, names):
-    fig, ax = plt.subplots(figsize=(7.0, 4.8))
+def x_range(points):
+    return points["rms_residual"].min(), points["rms_residual"].max()
+
+
+def plot_ladder(points, names, ymin=None, legend_bottom=False, height=4.8,
+                legend_font_size="small"):
+    fig, ax = plt.subplots(figsize=(7.0, height))
     for name in reversed(names):
         subset, style = points[points["coordinate"] == name], plotting.STYLES[name]
         x, y = subset["rms_residual"].to_numpy(), subset["log_error"].to_numpy()
@@ -59,10 +67,25 @@ def plot_ladder(points, names):
                     zorder=5)
     ax.set_xscale("log")
     ax.set_yscale("log")
-    ax.set_xlabel(r"committor residual $\sqrt{E\,\mathrm{Var}[p_B|q]}$")
+    # plain residual ticks; the default minor labels (3e-2, 4e-2) run into each other
+    ticks = [t for t in (0.01, 0.02, 0.03, 0.05, 0.1, 0.2) if x_range(points)[0] <= t <= x_range(points)[1]]
+    ax.xaxis.set_major_locator(FixedLocator(ticks))
+    ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
+    ax.xaxis.set_minor_formatter(NullFormatter())
+    ax.set_xlabel(r"committor residual $\sigma_\mathrm{res}$")
     ax.set_ylabel(r"rate error $|\ln(J_\mathrm{MSM}/J_\mathrm{BF})|$")
     ax.grid(alpha=0.2, which="both")
-    ax.legend(frameon=False, loc="best")
+    if ymin is not None:  # points below ymin fall outside the axes
+        ax.set_ylim(bottom=ymin)
+    handles, labels = ax.get_legend_handles_labels()
+    order = [labels.index(plotting.STYLES[name]["label"]) for name in names]
+    if legend_bottom:  # one row along the bottom inside the axes
+        ax.legend([handles[i] for i in order], [labels[i] for i in order], frameon=False,
+                  loc="lower center", ncol=len(names), fontsize=legend_font_size, handletextpad=0.1,
+                  columnspacing=0.6, borderaxespad=0.3)
+    else:
+        ax.legend([handles[i] for i in order], [labels[i] for i in order], frameon=False,
+                  loc="best")
     fig.tight_layout()
     return fig
 
@@ -81,13 +104,24 @@ def print_report(points, names):
 
 
 def main():
-    argparse.ArgumentParser(description=__doc__,
-                            formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
+    p = argparse.ArgumentParser(description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--ymin", type=float, default=None,
+                   help="lower limit of the rate-error axis; smaller errors are cut off")
+    p.add_argument("--legend-bottom", action="store_true",
+                   help="legend in one row along the bottom inside the axes")
+    p.add_argument("--height", type=float, default=4.8, help="figure height in inches")
+    p.add_argument("--font-size", type=float, default=plotting.FONT_SIZE)
+    p.add_argument("--legend-font-size", type=float, default=None,
+                   help="default: small, relative to the font size")
+    args = p.parse_args()
+    plotting.FONT_SIZE = args.font_size
     plotting.set_style()
     points = collect_points()
     names = plotting.coordinates_in(points)
     print_report(points, names)
-    plotting.save(plot_ladder(points, names), "fidelity_ladder")
+    plotting.save(plot_ladder(points, names, args.ymin, args.legend_bottom,
+                              args.height, args.legend_font_size or "small"), "fidelity_ladder")
 
 
 if __name__ == "__main__":

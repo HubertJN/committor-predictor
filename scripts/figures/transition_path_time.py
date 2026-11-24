@@ -16,6 +16,7 @@ LGCS bound) and to t_BF.
 
 Example:
     python scripts/figures/transition_path_time.py
+    python scripts/figures/transition_path_time.py --columns 2   # paper
 """
 
 import argparse
@@ -60,9 +61,20 @@ def summarise(swarms, rates, names):
     return pd.DataFrame(rows)
 
 
-def plot(swarms, table, names):
-    fig, axes = plt.subplots(1, len(swarms), figsize=(4.6 * len(swarms), 3.8))
-    for ax, s, row in zip(np.atleast_1d(axes), swarms, table.itertuples()):
+LEGEND = {  # clear of the lag lines at the right edge of the fast and slow panels
+    "fast": dict(loc="upper right", bbox_to_anchor=(0.86, 1.0)),
+    "intermediate": dict(loc="upper center", bbox_to_anchor=(0.6, 1.0)),
+    "slow": dict(loc="upper right", bbox_to_anchor=(0.86, 1.0)),
+}
+
+
+def plot(swarms, table, names, columns=None):
+    if columns:
+        fig, axes = plotting.centred_grid(len(swarms), columns, panel=(4.6, 3.8))
+    else:
+        fig, axes = plt.subplots(1, len(swarms), figsize=(4.6 * len(swarms), 3.8))
+    axes = np.atleast_1d(axes)
+    for ax, s, row in zip(axes, swarms, table.itertuples()):
         median = np.median(s["t_tp"])
         ax.hist(s["t_tp"], bins=40, color=plotting.REGIME_COLORS[row.regime], alpha=0.75,
                 edgecolor="black", lw=0.4)
@@ -74,16 +86,20 @@ def plot(swarms, table, names):
                            label=f"{plotting.STYLES[name]['label']} lag {lag:.0f}")
         ax.set_title(rf"$\beta={row.beta:.3f}$, $h={row.h:.3f}$ ({row.regime})")
         ax.set_xlabel("transition path time / MC sweeps")
-        ax.legend(frameon=False, fontsize=8)
+        ax.legend(frameon=False, fontsize=8, **LEGEND.get(row.regime, dict(loc="upper right")))
         ax.grid(alpha=0.2)
-    np.atleast_1d(axes)[0].set_ylabel("count")
+    for ax in axes[::columns] if columns else axes[:1]:
+        ax.set_ylabel("count")
     fig.tight_layout()
     return fig
 
 
 def main():
-    argparse.ArgumentParser(description=__doc__,
-                            formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
+    p = argparse.ArgumentParser(description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--columns", type=int, default=None,
+                   help="panels per row, with a short last row centred (default one row)")
+    args = p.parse_args()
     plotting.set_style()
     rates = plotting.load_rates()
     names = plotting.coordinates_in(rates)
@@ -95,7 +111,7 @@ def main():
     print(table[["beta", "h", "t_tp_median", "t_tp_median_to_lgcs_bound", "t_bf"]
                 + [f"lag_{name}" for name in names]].to_string(index=False))
     print(out)
-    plotting.save(plot(swarms, table, names), "transition_path_time")
+    plotting.save(plot(swarms, table, names, args.columns), "transition_path_time")
 
 
 if __name__ == "__main__":

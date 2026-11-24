@@ -19,7 +19,7 @@ the limit.
     per condition and coordinate. tau_min is the shortest stored lag from which
     |ln(J_MSM / J_BF / limit)| <= ln(1 + --tol) at that and every longer stored
     lag. Where that already holds at the shortest stored lag, tau_min is only an
-    upper bound: drawn hollow with a downward arrow.
+    upper bound (censored in the table); it is drawn like the others.
 
 Also writes output/tables/lag_needed.csv, one row per condition and coordinate:
     residual, t_bf, tau_min, x_min = tau_min / t_bf, censored
@@ -102,7 +102,7 @@ def plot(curves, needed, names, tol):
     a.set_ylim(min(medians.min(), limit(xx.max())) / 3, medians.max() * 3)
     a.set_xlabel(r"lag in units of the nucleation time, $x = \tau / t_\mathrm{BF}$")
     a.set_ylabel(r"$J_\mathrm{MSM}(\tau) / J_\mathrm{BF}$")
-    a.set_title("(a) MSM rate against lag")
+    a.set_title("(a)")
     handles, labels = a.get_legend_handles_labels()
     order = [labels.index(plotting.STYLES[n]["label"]) for n in names] + [1, 0]
     a.legend([handles[i] for i in order], [labels[i] for i in order], frameon=False,
@@ -111,20 +111,16 @@ def plot(curves, needed, names, tol):
     for name in drawn:
         n = needed[needed["coordinate"] == name]
         style = plotting.STYLES[name]
-        full, cens = n[~n["censored"]], n[n["censored"]]
-        b.plot(full["residual"], full["x_min"], style["marker"], color=style["color"], ms=6,
+        b.plot(n["residual"], n["x_min"], style["marker"], color=style["color"], ms=6,
                alpha=0.85, label=style["label"])
-        if len(cens):
-            b.errorbar(cens["residual"], cens["x_min"], yerr=0.35 * cens["x_min"], uplims=True,
-                       fmt=style["marker"], color=style["color"], mfc="none", ms=6, alpha=0.85)
     b.set_xscale("log")
     b.set_yscale("log")
     b.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
     b.xaxis.set_minor_formatter(NullFormatter())
     b.set_xticks([0.02, 0.03, 0.05, 0.1])
-    b.set_xlabel(r"committor residual $\sqrt{E\,\mathrm{Var}[p_B | q]}$")
+    b.set_xlabel(r"committor residual $\sigma_\mathrm{res}$")
     b.set_ylabel(r"shortest usable lag, $\tau_\mathrm{min} / t_\mathrm{BF}$")
-    b.set_title("(b) lag needed against committor fidelity")
+    b.set_title("(b)")
     handles, labels = b.get_legend_handles_labels()
     b.legend(handles[::-1], labels[::-1], frameon=False, fontsize=plotting.FONT_SIZE * 0.7,
              loc="upper left")
