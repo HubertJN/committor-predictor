@@ -1,6 +1,6 @@
 """Figure rate_lag: the MSM rate against lag, and the lag each coordinate needs.
 
-With x = tau / t_BF, an MSM on an exact two-state coordinate jumps A -> B within
+With x = lambda_BF tau = tau / t_BF, an MSM on an exact two-state coordinate jumps A -> B within
 one lag with probability 1 - exp(-x), so its mean first passage time is
 tau / (1 - exp(-x)) and its rate is
 
@@ -100,7 +100,7 @@ def plot(curves, needed, names, tol):
     medians = np.exp(np.log(finite["ratio"]).groupby(
         [finite["coordinate"], 10.0 ** (np.round(np.log10(finite["x"]) * 3) / 3)]).median())
     a.set_ylim(min(medians.min(), limit(xx.max())) / 3, medians.max() * 3)
-    a.set_xlabel(r"lag in units of the nucleation time, $x = \tau / t_\mathrm{BF}$")
+    a.set_xlabel(r"lag in units of the nucleation time, $x = \lambda_\mathrm{BF}\tau$")
     a.set_ylabel(r"$J_\mathrm{MSM}(\tau) / J_\mathrm{BF}$")
     a.set_title("(a)")
     handles, labels = a.get_legend_handles_labels()
@@ -119,7 +119,7 @@ def plot(curves, needed, names, tol):
     b.xaxis.set_minor_formatter(NullFormatter())
     b.set_xticks([0.02, 0.03, 0.05, 0.1])
     b.set_xlabel(r"committor residual $\sigma_\mathrm{res}$")
-    b.set_ylabel(r"shortest usable lag, $\tau_\mathrm{min} / t_\mathrm{BF}$")
+    b.set_ylabel(r"shortest usable lag, $\lambda_\mathrm{BF}\tau_\mathrm{min}$")
     b.set_title("(b)")
     handles, labels = b.get_legend_handles_labels()
     b.legend(handles[::-1], labels[::-1], frameon=False, fontsize=plotting.FONT_SIZE * 0.7,
