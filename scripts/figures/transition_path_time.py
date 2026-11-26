@@ -3,16 +3,16 @@
 data/transition_paths.npz holds, for a few conditions, the transition path
 times t_TP measured on swarms of brute-force trajectories started in the parent
 phase: for each trajectory that nucleates, the interval between its last record
-with LGCS in the parent basin and its first record with LGCS >= 0.5 L^2
-({tag}__t_tp_physical), or with LGCS at the stable bound of the LGCS MSM
-({tag}__t_tp_to_lgcs_bound). The swarms are run and measured outside this
-repository.
+with LGCS <= q_A and its first record with LGCS >= q_B, where q_A and q_B are
+the basin bounds of the LGCS MSM ({tag}__t_tp_to_lgcs_bound; the interval to
+LGCS >= 0.5 L^2 is kept as {tag}__t_tp_physical). The swarms are run and
+measured outside this repository (tpt_swarm.py beside the data file).
 
-The figure has one histogram of t_TP per condition, with its median and the lag
-selected for each coordinate's MSM (output/msm/rates.csv). Also writes
-output/tables/transition_path_time.csv: the medians, the nucleation time t_BF
-and, per coordinate, the selected lag and its ratios to the median t_TP (to the
-LGCS bound) and to t_BF.
+The figure has one histogram of t_TP (to q_B) per condition, with its median
+and the lag selected for each coordinate's MSM (output/msm/rates.csv). Also
+writes output/tables/transition_path_time.csv: the medians, the nucleation time
+t_BF and, per coordinate, the selected lag and its ratios to the median t_TP
+and to t_BF.
 
 Example:
     python scripts/figures/transition_path_time.py
@@ -35,12 +35,24 @@ def load_swarms():
 
     Returns
     -------
-    list of dict with tag, t_tp and t_tp_bound
+    list of dict with tag, t_tp, t_tp_bound and interval (sweeps between records)
     """
     with np.load(paths.transition_paths_file(), allow_pickle=True) as d:
         tags = [conditions.tag(beta, h) for beta, h in zip(d["keys_beta"], d["keys_h"])]
         return [{"tag": tag, "t_tp": d[f"{tag}__t_tp_physical"],
-                 "t_tp_bound": d[f"{tag}__t_tp_to_lgcs_bound"]} for tag in tags]
+                 "t_tp_bound": d[f"{tag}__t_tp_to_lgcs_bound"],
+                 "interval": int(d[f"{tag}__meta"][3])} for tag in tags]
+
+
+def bin_edges(t, interval, n_bins=40):
+    """About n_bins bins whose width is a multiple of the recording interval.
+
+    t_TP only takes multiples of the interval, so free bins would alternate
+    between empty and full.
+    """
+    width = interval * max(1, round((t.max() - t.min()) / n_bins / interval))
+    start = (t.min() // width) * width - width / 2
+    return np.arange(start, t.max() + width, width)
 
 
 def summarise(swarms, rates, names):
@@ -75,8 +87,8 @@ def plot(swarms, table, names, columns=None):
         fig, axes = plt.subplots(1, len(swarms), figsize=(4.6 * len(swarms), 3.8))
     axes = np.atleast_1d(axes)
     for ax, s, row in zip(axes, swarms, table.itertuples()):
-        median = np.median(s["t_tp"])
-        ax.hist(s["t_tp"], bins=40, color=plotting.REGIME_COLORS[row.regime], alpha=0.75,
+        median = np.median(s["t_tp_bound"])
+        ax.hist(s["t_tp_bound"], bins=bin_edges(s["t_tp_bound"], s["interval"]), color=plotting.REGIME_COLORS[row.regime], alpha=0.75,
                 edgecolor="black", lw=0.4)
         ax.axvline(median, color="black", ls="--", lw=1.5, label=f"median {median:.0f}")
         for name, linestyle in zip(names, LINESTYLES):
