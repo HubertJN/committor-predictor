@@ -44,7 +44,7 @@ def load_swarms():
                  "interval": int(d[f"{tag}__meta"][3])} for tag in tags]
 
 
-def bin_edges(t, interval, n_bins=40):
+def bin_edges(t, interval, n_bins=12):
     """About n_bins bins whose width is a multiple of the recording interval.
 
     t_TP only takes multiples of the interval, so free bins would alternate
@@ -88,7 +88,7 @@ def plot(swarms, table, names, columns=None):
     axes = np.atleast_1d(axes)
     for ax, s, row in zip(axes, swarms, table.itertuples()):
         median = np.median(s["t_tp_bound"])
-        ax.hist(s["t_tp_bound"], bins=bin_edges(s["t_tp_bound"], s["interval"]), color=plotting.REGIME_COLORS[row.regime], alpha=0.75,
+        ax.hist(s["t_tp_bound"], bins=bin_edges(s["t_tp_bound"], s["interval"]), color="0.8",
                 edgecolor="black", lw=0.4)
         ax.axvline(median, color="black", ls="--", lw=1.5, label=f"median {median:.0f}")
         for name, linestyle in zip(names, LINESTYLES):
