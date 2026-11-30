@@ -28,7 +28,7 @@ import numpy as np
 from committor import conditions, coordinates, database, fidelity, plotting, training_data
 
 
-def plot_curves(table, names, tag, n_bins, residual=True, title=True, height=3.8):
+def plot_curves(table, names, tag, n_bins, residual=True, title=True, height=3.8, n_markers=20):
     """Conditional mean and spread of p_B against the quantile rank of each coordinate."""
     fig, axes = plt.subplots(1, len(names), figsize=(3.4 * len(names), height), sharey=True)
     for ax, name in zip(axes, names):
@@ -39,7 +39,10 @@ def plot_curves(table, names, tag, n_bins, residual=True, title=True, height=3.8
         rank = np.linspace(0.0, 1.0, s["mean"].size)
         ax.fill_between(rank, np.clip(s["mean"] - sd, 0, 1), np.clip(s["mean"] + sd, 0, 1),
                         color=style["color"], alpha=0.25, lw=0)
-        ax.plot(rank, s["mean"], "-", marker=style["marker"], ms=4, color=style["color"])
+        # line and band through every bin; markers on about n_markers of them
+        marked = np.unique(np.round(np.linspace(0, rank.size - 1, min(n_markers, rank.size))))
+        ax.plot(rank, s["mean"], "-", marker=style["marker"], ms=4, color=style["color"],
+                markevery=marked.astype(int).tolist())
         ax.set_title(style["label"])
         if residual:  # bottom right, below the rising curve
             ax.text(0.96, 0.04, rf"$\sigma_\mathrm{{res}}={s['rms_residual']:.3f}$",
@@ -85,6 +88,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--n-bins", type=int, default=fidelity.N_BINS)
+    p.add_argument("--markers", type=int, default=20,
+                   help="markers on each curve, spread evenly over the bins")
     p.add_argument("--example", default="0.550,0.070",
                    help="beta,h of the curves and histogram-test figures")
     p.add_argument("--ladder", type=float, nargs="+", default=None,
@@ -107,7 +112,7 @@ def main():
 
     plotting.save(plot_curves(database.test_set(tag)[1], args.coordinates, tag, args.n_bins,
                               residual=not args.no_residual, title=not args.no_title,
-                              height=args.height),
+                              height=args.height, n_markers=args.markers),
                   "conditional_curves")
 
     labelled = database.read_labelled(tag)
