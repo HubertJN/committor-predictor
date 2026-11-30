@@ -227,7 +227,7 @@ to the 3 November table (geometric means about 1.04 and 1.01).
 ## Stage 7: fidelity
 
 `fidelity.py` reads the test rows (`split_labels`) of `labelled_{tag}.csv` and gives, for each coordinate,
-the conditional mean and standard deviation of p_B in 20 equal-occupancy bins, eta^2, omega^2
+the conditional mean and standard deviation of p_B in 50 equal-occupancy bins, eta^2, omega^2
 and the residual scatter. One summary CSV, `output/tables/fidelity.csv`.
 
 Check: `cnn` and `lgcs` medians close to 0.996 / 0.018 and 0.993 / 0.026 (same test set and models).

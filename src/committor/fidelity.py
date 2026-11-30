@@ -24,7 +24,7 @@ import pandas as pd
 
 from committor import coordinates, database
 
-N_BINS = 20
+N_BINS = 50
 
 
 def equal_occupancy_bins(values, n_bins):
@@ -50,7 +50,7 @@ def equal_occupancy_bins(values, n_bins):
     return np.clip(np.digitize(values, edges[1:-1]), 0, edges.size - 2)
 
 
-def conditional_stats(q, y, n_bins=20):
+def conditional_stats(q, y, n_bins=N_BINS):
     """Conditional mean and variance of y given q, and the fidelity scalars.
 
     Bins holding fewer than two points (possible only with heavy ties) are
@@ -98,7 +98,7 @@ def conditional_stats(q, y, n_bins=20):
     }
 
 
-def prediction_scores(z, pb, n_bins=20):
+def prediction_scores(z, pb, n_bins=N_BINS):
     """How well predicted log-odds z match committor labels pb.
 
     Returns
