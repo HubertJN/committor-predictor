@@ -76,6 +76,24 @@ def lag_needed(curves, residual, tol):
     return pd.DataFrame(rows)
 
 
+def median_lag_inset(ax, needed, names):
+    """Two-row table in the bottom left of ax: each coordinate and its median tau_min in sweeps."""
+    medians = needed.groupby("coordinate")["tau_min"].median()
+    labels = [plotting.STYLES[n]["label"].replace("Size + perimeter", "Size +\nperimeter")
+              for n in names]
+    table = ax.table(cellText=[labels, [f"{medians[n]:g}" for n in names]],
+                     rowLabels=["", r"median $\tau_\mathrm{min}$ (sweeps)"],
+                     cellLoc="center", rowLoc="right", edges="open",
+                     bbox=[0.27, 0.03, 0.58, 0.17])
+    table.auto_set_font_size(False)
+    table.set_fontsize(plotting.FONT_SIZE * 0.65)
+    for (row, col), cell in table.get_celld().items():
+        if col >= 0:
+            cell.get_text().set_color(plotting.STYLES[names[col]]["color"])
+        if row == 0 and col >= 0:
+            cell.get_text().set_fontweight("bold")
+
+
 def plot(curves, needed, names, tol):
     fig, (a, b) = plt.subplots(1, 2, figsize=(12.5, 4.9), gridspec_kw={"width_ratios": [1.3, 1]})
     drawn = list(reversed(names))  # highest fidelity on top
@@ -107,6 +125,7 @@ def plot(curves, needed, names, tol):
     order = [labels.index(plotting.STYLES[n]["label"]) for n in names] + [1, 0]
     a.legend([handles[i] for i in order], [labels[i] for i in order], frameon=False,
              fontsize=plotting.FONT_SIZE * 0.7)
+    median_lag_inset(a, needed, names)
 
     for name in drawn:
         n = needed[needed["coordinate"] == name]
